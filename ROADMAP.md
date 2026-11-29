@@ -20,6 +20,7 @@ Legend: ✅ done · 🔶 partly done · ⬜ not started
 | M10 | Band sheets: sheets per musician, a browser view for musicians, MIDI to notes, setlist PDF | ✅ sheets per musician, setlist PDF, MIDI to notes, sheets in the browser |
 | M11 | Light sequences: animations for moving heads, steps on the click, started by cues | 🔶 sequences done; more from the owner's list to come |
 | M12 | Help: a manual with how-tos and screenshots in the program, in every language, opened from the settings it explains | ✅ done |
+| M13 | WLED: LED strips on the network found, following fixtures, their own presets from cues and pads | ⬜ planned |
 
 ## Next up
 
@@ -59,6 +60,12 @@ Found when looking the program over on 2026-11-29 (`gamepad.add` already promise
 14. ✅ M7–M9: game controller buttons and DMX triggers with a target, like remote actions
 15. ✅ M3: pads with a target: a pad fires a chosen hit, recalls a preset, goes to a cue, starts a
     sequence (the editor asks under "Acts on")
+
+Asked for by the owner on 2026-11-29 ("maybe WLED control too"; details under M13):
+
+16. ⬜ M13: WLED devices found on the network and listed
+17. ⬜ M13: a WLED strip follows a fixture's colour and brightness
+18. ⬜ M13: WLED's own presets from cues, pads and remote actions
 
 ## Quality and open questions
 
@@ -407,6 +414,25 @@ Asked for by the owner on 2026-11-24 ("whole runs as a cue, so moving heads can 
   attribute (the LM70SR's dimmer/strobe, colour macro, speed, reset) were stored once per
   fixture, so only the first one was kept. Each such channel is now stored by its number, and
   recall, fades, sequences and hits set it
+
+## M13 WLED ⬜
+
+Asked for by the owner on 2026-11-29. WLED is open firmware for LED strips and matrices on
+ESP boards; it can be reached on the local network without an account or pairing. One pull
+request per step, in this order:
+
+1. ⬜ Find WLED devices: Settings > Lighting looks for them on this network (mDNS `_wled._tcp`,
+   as for the Hue bridge, which shares the code) or takes an address, and lists each with its
+   name, number of LEDs and segments (its JSON API, `/json/info`). Nothing is sent to a device in
+   this step
+2. ⬜ A strip follows a fixture: like a Hue light, a WLED device (or one of its segments) shows the
+   colour and brightness a fixture sends, blackout and master included, over WLED's realtime UDP
+   protocol (DRGB, port 21324) so it keeps up with fades and effects; when ActCraft stops sending,
+   the device goes back to what it did by itself after a few seconds. No settings on the device
+   are changed (a strip set up for E1.31 or Art-Net already works as a fixture through the DMX
+   outputs)
+3. ⬜ The device's own presets and effects: a cue, a pad, a remote action or a hit can recall one of
+   the device's presets by name (read from the device), so its effects run on its own clock
 
 ## M12 Help and how-tos ✅
 
