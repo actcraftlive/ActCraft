@@ -30,7 +30,8 @@ switches something on and off (a sequence, the loop). Pads have pages (Pads > Ne
 ## OSC and game controllers {#osc}
 
 OSC messages from a tablet app run commands, macros and pads (Settings > MIDI). A game
-controller's buttons run commands, and its sticks can move a volume or the lighting master.
+controller's buttons run commands (also on a chosen preset, hit or cue, under **The button acts
+on**), and its sticks can move a volume or the lighting master.
 
 ## Macros {#macros}
 

@@ -32,15 +32,16 @@ fn button(prm: &Value) -> Result<String, CommandError> {
 impl Engine {
     /// Runs the commands a controller button sets off; returns how many ran.
     pub fn gamepad_in(&mut self, button: &str) -> usize {
-        let due: Vec<String> =
-            self.show.gamepad_actions.iter().filter(|a| a.button == button).map(|a| a.command.clone()).collect();
-        let mut ran = 0;
-        for command in due {
-            if crate::remote::runnable(&command) && self.run(&command, &Value::Null).is_ok() {
-                ran += 1;
-            }
-        }
-        ran
+        let due: Vec<(String, Value)> = self
+            .show
+            .gamepad_actions
+            .iter()
+            .filter(|a| a.button == button)
+            .filter_map(|a| {
+                crate::remote::aimed_params(self, &a.command, &a.target, a.cue).map(|p| (a.command.clone(), p))
+            })
+            .collect();
+        due.iter().filter(|(command, prm)| self.run(command, prm).is_ok()).count()
     }
 }
 
@@ -144,14 +145,18 @@ pub fn gamepad_move(e: &mut Engine, prm: &Value) -> CommandResult {
 /// `gamepad.add {button, command}`: a controller button runs a command that needs nothing more.
 pub fn gamepad_add(e: &mut Engine, prm: &Value) -> CommandResult {
     let button = button(prm)?;
-    let command = p::str_max(prm, "command", 64)?.to_owned();
-    if !crate::remote::runnable(&command) {
-        return Err(invalid("a button runs a command that needs nothing more"));
-    }
+    let aim =
+        crate::remote::aim_param(e, prm, "a button runs a command that needs nothing more, or names what it acts on")?;
     if e.show.gamepad_actions.len() >= MAX_GAMEPAD_ACTIONS {
         return Err(failed("a show holds at most 128 controller buttons"));
     }
-    e.show.gamepad_actions.push(GamepadAction { button, command, ..GamepadAction::default() });
+    e.show.gamepad_actions.push(GamepadAction {
+        button,
+        command: aim.command,
+        target: aim.target,
+        cue: aim.cue,
+        ..GamepadAction::default()
+    });
     e.mark_changed();
     Ok(json!({"action": e.show.gamepad_actions.len() - 1}))
 }
@@ -166,7 +171,17 @@ pub fn gamepad_remove(e: &mut Engine, prm: &Value) -> CommandResult {
 
 /// `gamepad.list`: every controller button and what it runs.
 pub fn gamepad_list(e: &mut Engine, _prm: &Value) -> CommandResult {
-    Ok(Value::Array(e.show.gamepad_actions.iter().map(|a| json!({"button": a.button, "command": a.command})).collect()))
+    Ok(Value::Array(
+        e.show
+            .gamepad_actions
+            .iter()
+            .map(|a| {
+                let mut v = json!({"button": a.button, "command": a.command});
+                crate::remote::aim_json(&mut v, &a.target, a.cue);
+                v
+            })
+            .collect(),
+    ))
 }
 
 /// `gamepad.press {button}`: acts as if the button was pressed.
@@ -232,6 +247,42 @@ mod tests {
             "gamepad_actions":[{"button":"turbo","command":"metronome.toggle"}]}"#;
         assert_eq!(actcraft_show::Show::from_bytes(file).map(|s| s.gamepad_actions.len()).ok(), Some(0));
         assert!(e.run("gamepad.remove", &json!({"action": 0})).is_ok());
+        assert_eq!(e.gamepad_in("south"), 0);
+    }
+
+    /// A button can act on one thing of the show, by name, as a MIDI remote action can.
+    #[test]
+    fn a_controller_button_recalls_the_preset_and_goes_to_the_cue_it_names() {
+        let mut e = Engine::new(Box::new(crate::MemoryServices::default()));
+        let _ = e.run("fixture.add", &json!({"kind": "dimmer", "universe": 1, "address": 1}));
+        let _ = e.run("fixture.set", &json!({"fixture": 0, "values": {"intensity": 1.0}}));
+        let _ = e.run("preset.store", &json!({"name": "Full", "fixture": 0}));
+        let _ = e.run("fixture.set", &json!({"fixture": 0, "values": {"intensity": 0.0}}));
+        let _ = e.run("cue_list.add", &json!({"name": "Main"}));
+        let _ = e.run("cue.add", &json!({"list": 0, "preset": 0}));
+        let _ = e.run("cue.add", &json!({"list": 0, "preset": 0}));
+        let add = |e: &mut Engine, prm: Value| e.run("gamepad.add", &prm);
+        assert!(add(&mut e, json!({"button": "south", "command": "preset.recall", "target": "Full"})).is_ok());
+        assert!(add(&mut e, json!({"button": "east", "command": "cue.jump", "target": "Main", "cue": 1})).is_ok());
+        assert!(add(&mut e, json!({"button": "west", "command": "preset.recall"})).is_err(), "names no preset");
+        assert!(add(&mut e, json!({"button": "west", "command": "preset.recall", "target": "Cold"})).is_err());
+        assert!(add(&mut e, json!({"button": "west", "command": "metronome.toggle", "target": "Full"})).is_err());
+        let level = |e: &Engine| e.dmx.universe(1).and_then(|u| u.first().copied()).unwrap_or(0);
+        assert_eq!(e.gamepad_in("south"), 1);
+        assert_eq!(level(&e), 255, "the preset is up");
+        assert_eq!(e.gamepad_in("east"), 1);
+        assert_eq!(e.cue_position(0), Some(1));
+        assert_eq!(
+            e.run("gamepad.list", &Value::Null).ok(),
+            Some(json!([
+                {"button": "south", "command": "preset.recall", "target": "Full"},
+                {"button": "east", "command": "cue.jump", "target": "Main", "cue": 1},
+            ]))
+        );
+        let back = actcraft_show::Show::from_bytes(&e.show.to_bytes()).map(|s| s.gamepad_actions).unwrap_or_default();
+        assert_eq!(back, e.show.gamepad_actions);
+        // The preset gone, the button does nothing (and does not fail).
+        let _ = e.run("preset.remove", &json!({"preset": 0}));
         assert_eq!(e.gamepad_in("south"), 0);
     }
 }

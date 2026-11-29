@@ -54,6 +54,10 @@ they have (details under M3 and M4–M6):
 13. ✅ M3: remote actions with a target: a MIDI note, controller or program change recalls a
     chosen preset, fires a hit, goes to a cue in a cue list, starts a sequence or runs a macro
 
+Found when looking the program over on 2026-11-29 (`gamepad.add` already promised a target):
+
+14. ✅ M7–M9: game controller buttons and DMX triggers with a target, like remote actions
+
 ## Quality and open questions
 
 - ✅ OSC: the shared libraries have none; the owner chose a crates.io crate (`rosc`,
@@ -302,6 +306,10 @@ sync.
   saves the buttons with the show (`gamepad.add`, `gamepad.remove`, `gamepad.list`,
   `gamepad.press`); a stick or an analogue trigger moves a volume (master, song, a bus) or the
   lighting master (`gamepad.fader_add`, `gamepad.move`; "Add fader")
+- ✅ Buttons and DMX triggers with a target (2026-11-29): like a MIDI remote action, a controller
+  button or a channel from a desk can recall a chosen preset, fire a hit, go to a cue of a cue
+  list, start or stop a sequence or run a macro, found by name when it is pressed
+  (`gamepad.add {target, cue}`, `dmx.trigger_add {target, cue}`; "The button acts on", "Acts on")
 - ✅ Philips Hue, first part: Settings > Lighting finds a bridge on this network (mDNS, no online
   service) and pairs with it once its round button is pressed; the key stays in this computer's
   settings, never in the show; the bridge's lights are listed. A Hue light can follow a fixture

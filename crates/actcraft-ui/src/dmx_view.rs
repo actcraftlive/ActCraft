@@ -318,9 +318,6 @@ impl ActCraftApp {
     /// DMX triggers: a channel from a desk that runs a command when pushed up past half.
     fn dmx_triggers_ui(&mut self, ui: &mut Ui, e: &mut Engine) {
         let t = self.tokens;
-        let label_of = |id: &str| {
-            actcraft_engine::registry().get(id).map_or_else(|| id.to_owned(), |c| tr(c.spec.label).to_owned())
-        };
         let mut run: Option<(&str, serde_json::Value)> = None;
         if !e.show.dmx_triggers.is_empty() {
             egui::Grid::new("dmx-triggers").num_columns(3).striped(true).show(ui, |ui| {
@@ -329,7 +326,7 @@ impl ActCraftApp {
                         .replace("{u}", &trig.universe.to_string())
                         .replace("{c}", &trig.channel.to_string());
                     ui.label(&at);
-                    ui.label(label_of(&trig.command));
+                    ui.label(crate::settings::aim_words(&trig.command, &trig.target, trig.cue));
                     let r = ui.button(tr("Remove"));
                     let name = format!("{} ({at})", tr("Remove"));
                     r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &name));
@@ -340,35 +337,27 @@ impl ActCraftApp {
                 }
             });
         }
-        let mut commands: Vec<(&'static str, String)> = actcraft_engine::registry()
-            .iter()
-            .filter(|c| actcraft_engine::remote::runnable(c.spec.id))
-            .map(|c| (c.spec.id, tr(c.spec.label).to_owned()))
-            .collect();
-        commands.sort_by(|a, b| a.1.cmp(&b.1));
         let d = &mut self.dmx_trigger_draft;
         ui.horizontal_wrapped(|ui| {
             let label = ui.label(tr("Desk universe"));
             ui.add(egui::DragValue::new(&mut d.0).range(0..=DmxOutput::ARTNET_MAX)).labelled_by(label.id);
             let label = ui.label(tr("Desk channel"));
             ui.add(egui::DragValue::new(&mut d.1).range(1..=CHANNELS as u16)).labelled_by(label.id);
-            let label = ui.label(tr("Runs"));
-            let shown = if d.2.is_empty() { tr("Choose a command").to_owned() } else { label_of(&d.2) };
-            egui::ComboBox::from_id_salt("dmx-trigger-command")
-                .selected_text(shown)
-                .show_ui(ui, |ui| {
-                    for (id, name) in &commands {
-                        ui.selectable_value(&mut d.2, (*id).to_owned(), name);
-                    }
-                })
-                .response
-                .labelled_by(label.id);
+            let labels = crate::settings::AimLabels {
+                salt: "dmx-trigger",
+                runs: tr("Runs"),
+                acts_on: tr("Acts on"),
+                cue: tr("Cue"),
+            };
+            d.2.ui(ui, e, &labels);
             if ui
-                .add_enabled(!d.2.is_empty(), egui::Button::new(tr("Add trigger")))
+                .add_enabled(d.2.ready(e), egui::Button::new(tr("Add trigger")))
                 .on_hover_text(tr("Runs the command when the channel goes up past half"))
                 .clicked()
             {
-                run = Some(("dmx.trigger_add", json!({"universe": d.0, "channel": d.1, "command": d.2})));
+                let mut prm = json!({"universe": d.0, "channel": d.1});
+                d.2.put_into(&mut prm);
+                run = Some(("dmx.trigger_add", prm));
             }
         });
         if e.show.dmx_triggers.is_empty() {

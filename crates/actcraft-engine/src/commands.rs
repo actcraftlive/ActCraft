@@ -538,7 +538,7 @@ pub fn all() -> Vec<Command<Engine>> {
             "Add a DMX trigger",
             "",
             None,
-            "{universe: Art-Net port address 0-32767, channel: 1-512, command: id (one that needs nothing more)} (runs when the channel goes up past half) -> {trigger: index}",
+            "{universe: Art-Net port address 0-32767, channel: 1-512, command: id (one that needs nothing more, or one that acts on a thing: preset.recall, hit.fire, cue.go, cue.back, cue_list.stop, cue.jump, sequence.start, sequence.toggle, sequence.stop, macro.run), target?: name of its preset, hit, cue list, sequence or macro, cue?: index (cue.jump)} (runs when the channel goes up past half) -> {trigger: index}",
             crate::dmx::dmx_trigger_add,
         ),
         cmd("dmx.trigger_remove", "Remove a DMX trigger", "", None, "{trigger: index}", crate::dmx::dmx_trigger_remove),

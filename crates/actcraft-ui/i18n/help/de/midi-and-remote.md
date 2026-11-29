@@ -33,7 +33,8 @@ Makro aus oder schaltet etwas ein und aus (einen Ablauf, die Schleife). Pads hab
 ## OSC und Gamecontroller {#osc}
 
 OSC-Nachrichten aus einer Tablet-App führen Befehle, Makros und Pads aus (Einstellungen > MIDI).
-Die Knöpfe eines Gamecontrollers führen Befehle aus, seine Sticks können eine Lautstärke oder den
+Die Knöpfe eines Gamecontrollers führen Befehle aus (auch auf ein gewähltes Preset, einen Stoß oder
+einen Cue, unter **Die Taste wirkt auf**), seine Sticks können eine Lautstärke oder den
 Licht-Master bewegen.
 
 ## Makros {#macros}

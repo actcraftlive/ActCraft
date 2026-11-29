@@ -29,7 +29,8 @@ Blackout macht alles auf einmal dunkel; der Master im Fenster Presets dimmt alle
 
 Einstellungen > Licht kann auch DMX über Art-Net und sACN von einem Pult empfangen. Der
 DMX-Monitor zeigt, was ankommt, und ein Kanal kann einen Befehl auslösen, wenn er über die Hälfte
-steigt (ein Auslöser).
+steigt (ein Auslöser). Wie eine Fernaktion kann ein Auslöser auf ein Preset, einen Stoß, eine
+Cue-Liste, einen Cue, einen Ablauf oder ein Makro wirken, gewählt unter **Wirkt auf**.
 
 **Sicherheit:** Ein Moving Head bewegt sich, sobald er Pegel bekommt. Achte darauf, dass niemand
 im Weg steht.

@@ -28,6 +28,8 @@ Blackout darkens everything at once; the master in the Presets window dims all.
 ## DMX in {#dmx-in}
 
 Settings > Lighting can also receive DMX over Art-Net and sACN from a desk. The DMX monitor shows
-what comes in, and a channel can run a command when it goes up past half (a trigger).
+what comes in, and a channel can run a command when it goes up past half (a trigger). Like a
+remote action, a trigger can act on one preset, hit, cue list, cue, sequence or macro, chosen
+under **Acts on**.
 
 **Safety:** a moving head moves as soon as it gets levels. Make sure nobody stands in its way.
