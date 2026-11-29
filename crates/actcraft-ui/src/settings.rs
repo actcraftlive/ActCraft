@@ -118,7 +118,7 @@ impl AimDraft {
     /// The pickers, in the row the caller lays out: the command, then what it acts on and the
     /// cue when the command takes them.
     pub fn ui(&mut self, ui: &mut Ui, e: &Engine, labels: &AimLabels) {
-        use actcraft_engine::remote::{Thing, names, runnable, thing_of};
+        use actcraft_engine::remote::{runnable, thing_of};
         let label = ui.label(labels.runs);
         let mut commands: Vec<(&'static str, &'static str)> = actcraft_engine::registry()
             .iter()
@@ -141,7 +141,13 @@ impl AimDraft {
             })
             .response
             .labelled_by(label.id);
-        // What it acts on, for a command that acts on one preset, hit, cue list...
+        self.target_ui(ui, e, labels);
+    }
+
+    /// What the chosen command acts on, and the cue, for a command that acts on one preset, hit,
+    /// cue list...; nothing for any other.
+    pub fn target_ui(&mut self, ui: &mut Ui, e: &Engine, labels: &AimLabels) {
+        use actcraft_engine::remote::{Thing, names, runnable, thing_of};
         let Some(thing) = thing_of(&self.command) else { return };
         let can_leave_out = runnable(&self.command);
         let not_chosen = tr("Not chosen");

@@ -25,7 +25,8 @@ song or part, give each note an action here with **Learn**, and the same notes g
 ## Pads {#pads}
 
 Pads are buttons at the bottom of the window (**Add pads…**). A pad runs a command, a macro, or
-switches something on and off (a sequence, the loop). Pads have pages (Pads > Next Page).
+switches something on and off (a sequence, the loop). A command that acts on one thing (a preset,
+a hit, a cue, a sequence) asks which one under **Acts on**. Pads have pages (Pads > Next Page).
 
 ## OSC and game controllers {#osc}
 

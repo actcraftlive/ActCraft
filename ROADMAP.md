@@ -57,6 +57,8 @@ they have (details under M3 and M4–M6):
 Found when looking the program over on 2026-11-29 (`gamepad.add` already promised a target):
 
 14. ✅ M7–M9: game controller buttons and DMX triggers with a target, like remote actions
+15. ✅ M3: pads with a target: a pad fires a chosen hit, recalls a preset, goes to a cue, starts a
+    sequence (the editor asks under "Acts on")
 
 ## Quality and open questions
 
@@ -196,7 +198,9 @@ Found when looking the program over on 2026-11-29 (`gamepad.add` already promise
 - ✅ Pads: buttons along the bottom of the window that run a command or a macro with one press,
   in a named colour (`pad.add`, `pad.remove`, `pad.list`, `pad.press`; Edit pads); faders for
   the master, the song or a bus volume (`pad.add {fader}`); toggles that switch the click,
-  looping the song or playing the next song and show whether they are on (`pad.add {toggle}`)
+  looping the song or playing the next song and show whether they are on (`pad.add {toggle}`);
+  a pad's command can act on one preset, hit, cue list or cue, sequence or macro, chosen by name
+  under "Acts on" (`pad.add {target, cue}`)
 - ✅ Pad pages (control pages): pads sit on up to eight pages and the bar shows one at a time;
   Page before and Next page in the bar and in the Pads menu (so keys, MIDI and OSC turn pages),
   a pad moved to another page while editing; OSC pad numbers count on the page shown
@@ -396,7 +400,8 @@ Asked for by the owner on 2026-11-24 ("whole runs as a cue, so moving heads can 
   puts the preset on top for that long, then puts back exactly what those channels were before.
   Hits belong to no cue list, so a cue taking over leaves them alone. Fired from the song's
   lighting lane at a bar, from the Presets window and by a command (`hit.*`, `song.light_cue_add
-  {hit}`); pads and foot switches next
+  {hit}`); pads, foot switches, game controller buttons and desk channels fire a chosen hit too
+  (`pad.add {command: "hit.fire", target}`, `remote.add`, `gamepad.add`, `dmx.trigger_add`)
 - ✅ Presets keep every channel (owner, 2026-11-24: "why are only 7 values of my 13-value DMX
   profile stored? Switching the light on is not in my preset"): channels without a named
   attribute (the LM70SR's dimmer/strobe, colour macro, speed, reset) were stored once per

@@ -56,6 +56,9 @@ leaves a hit alone.
 3. **Fire** sets it off now. In a song's **Light cues** tab, pick the hit and **Add hit here** at a
    point: the song fires it when playback passes there.
 
+A pad, a foot switch (Settings > MIDI), a game controller button or a desk channel can fire a
+hit too: choose **Fire a hit** as what it runs and the hit under **Acts on**.
+
 ## All stop {#all-stop}
 
 The red **All stop** at the top of the Presets window (also Lighting > All Stop, a pad or a foot

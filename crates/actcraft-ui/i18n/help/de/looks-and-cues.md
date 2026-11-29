@@ -60,6 +60,10 @@ von vorher. Ein Cue, der übernimmt, lässt einen Stoß in Ruhe.
 3. **Auslösen** löst ihn jetzt aus. Im Reiter **Licht-Cues** eines Songs den Stoß wählen und an
    einer Stelle **Stoß hier hinzufügen**: Der Song löst ihn aus, wenn die Wiedergabe dort ist.
 
+Auch ein Pad, ein Fußschalter (Einstellungen > MIDI), eine Gamecontroller-Taste oder ein
+Pultkanal kann einen Stoß auslösen: als Befehl **Stoß auslösen** wählen und den Stoß unter
+**Wirkt auf**.
+
 ## Alles stoppen {#all-stop}
 
 Das rote **Alles stoppen** oben im Fenster Presets (auch Licht > Alles stoppen, ein Pad oder ein

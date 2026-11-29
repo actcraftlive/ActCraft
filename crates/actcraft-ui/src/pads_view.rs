@@ -11,12 +11,12 @@ use crate::sheet_view::MARK_COLOURS;
 use crate::{ActCraftApp, tr};
 
 /// A pad being put together: label, colour (index into the named colours) and what it runs
-/// (a command id, or `$` and a macro's name).
+/// (a command id, with what it acts on, or `$` and a macro's name as the command).
 #[derive(Debug, Clone, Default)]
 pub(crate) struct PadDraft {
     pub label: String,
     pub colour: usize,
-    pub runs: String,
+    pub runs: crate::settings::AimDraft,
     /// A fader instead (then `runs` is empty).
     pub fader: Option<FaderTarget>,
     /// Or a toggle.
@@ -197,9 +197,7 @@ impl ActCraftApp {
                     .fill(fill)
                     .min_size(vec2(96.0, 40.0));
                 let hint = if pad.macro_name.is_empty() {
-                    let label =
-                        actcraft_engine::registry().get(&pad.command).map_or(pad.command.as_str(), |c| c.spec.label);
-                    tr(label).to_owned()
+                    crate::settings::aim_words(&pad.command, &pad.target, pad.cue)
                 } else {
                     format!("${}", pad.macro_name)
                 };
@@ -267,20 +265,29 @@ impl ActCraftApp {
                 .response
                 .labelled_by(label.id);
             let label = ui.label(tr("Runs"));
+            use actcraft_engine::remote::{runnable, thing_of};
             let mut commands: Vec<(&'static str, &'static str)> = actcraft_engine::registry()
                 .iter()
-                .filter(|c| actcraft_engine::remote::runnable(c.spec.id))
+                .filter(|c| runnable(c.spec.id) || thing_of(c.spec.id).is_some())
                 .map(|c| (c.spec.id, tr(c.spec.label)))
                 .collect();
             commands.sort_by(|a, b| a.1.cmp(b.1));
-            let shown = match (d.fader, d.toggle, d.runs.strip_prefix('$')) {
+            let shown = match (d.fader, d.toggle, d.runs.command.strip_prefix('$')) {
                 (Some(target), _, _) => fader_text(target),
                 (None, Some(target), _) => toggle_text(target),
                 (None, None, Some(name)) => format!("${name}"),
                 (None, None, None) => commands
                     .iter()
-                    .find(|c| c.0 == d.runs)
+                    .find(|c| c.0 == d.runs.command)
                     .map_or(tr("Choose a command").to_owned(), |c| c.1.to_owned()),
+            };
+            // Picking anything else starts the pad's command over, with nothing to act on.
+            let pick = |d: &mut PadDraft, runs: String, fader, toggle| {
+                if d.runs.command != runs {
+                    d.runs = crate::settings::AimDraft { command: runs, ..Default::default() };
+                }
+                d.fader = fader;
+                d.toggle = toggle;
             };
             let mut targets = vec![FaderTarget::Master, FaderTarget::Song];
             targets.extend((0..buses).map(FaderTarget::Bus));
@@ -298,46 +305,43 @@ impl ActCraftApp {
                 .show_ui(ui, |ui| {
                     for target in &targets {
                         if ui.selectable_label(d.fader == Some(*target), fader_text(*target)).clicked() {
-                            d.fader = Some(*target);
-                            d.toggle = None;
-                            d.runs.clear();
+                            pick(d, String::new(), Some(*target), None);
                         }
                     }
                     for target in &toggles {
                         if ui.selectable_label(d.toggle == Some(*target), toggle_text(*target)).clicked() {
-                            d.toggle = Some(*target);
-                            d.fader = None;
-                            d.runs.clear();
+                            pick(d, String::new(), None, Some(*target));
                         }
                     }
                     ui.separator();
                     let plain = d.fader.is_none() && d.toggle.is_none();
                     for name in &macros {
                         let key = format!("${name}");
-                        if ui.selectable_label(plain && d.runs == key, &key).clicked() {
-                            d.runs = key;
-                            d.fader = None;
-                            d.toggle = None;
+                        if ui.selectable_label(plain && d.runs.command == key, &key).clicked() {
+                            pick(d, key, None, None);
                         }
                     }
                     for (id, name) in &commands {
-                        if ui.selectable_label(plain && d.runs == *id, *name).clicked() {
-                            d.runs = (*id).to_owned();
-                            d.fader = None;
-                            d.toggle = None;
+                        if ui.selectable_label(plain && d.runs.command == *id, *name).clicked() {
+                            pick(d, (*id).to_owned(), None, None);
                         }
                     }
                 })
                 .response
                 .labelled_by(label.id);
+            // A command that acts on one preset, hit, cue list...: which one.
+            let labels =
+                crate::settings::AimLabels { salt: "pad", runs: tr("Runs"), acts_on: tr("Acts on"), cue: tr("Cue") };
+            d.runs.target_ui(ui, e, &labels);
         });
         let d = &self.pad_draft;
-        let ready = !d.label.trim().is_empty() && (!d.runs.is_empty() || d.fader.is_some() || d.toggle.is_some());
+        let runs_ready = if d.runs.command.starts_with('$') { true } else { d.runs.ready(e) };
+        let ready = !d.label.trim().is_empty() && (runs_ready || d.fader.is_some() || d.toggle.is_some());
         if ui.add_enabled(ready, egui::Button::new(tr("Add pad"))).clicked() {
             let d = std::mem::take(&mut self.pad_draft);
             let colour = MARK_COLOURS.get(d.colour).map_or("#4f9cf0", |c| c.1);
             let mut prm = json!({"label": d.label.trim(), "colour": colour});
-            match (d.fader, d.toggle, d.runs.strip_prefix('$')) {
+            match (d.fader, d.toggle, d.runs.command.strip_prefix('$')) {
                 (Some(FaderTarget::Master), _, _) => prm["fader"] = json!("master"),
                 (Some(FaderTarget::Song), _, _) => prm["fader"] = json!("song"),
                 (Some(FaderTarget::Bus(b)), _, _) => {
@@ -355,7 +359,7 @@ impl ActCraftApp {
                     });
                 }
                 (None, None, Some(name)) => prm["macro"] = json!(name),
-                (None, None, None) => prm["command"] = json!(d.runs),
+                (None, None, None) => d.runs.put_into(&mut prm),
             }
             self.run(e, "pad.add", prm);
         }
