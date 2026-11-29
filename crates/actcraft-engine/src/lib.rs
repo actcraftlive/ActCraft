@@ -51,6 +51,7 @@ pub mod services;
 pub mod setlist;
 pub mod sheet_commands;
 pub mod voice;
+pub mod wled;
 
 pub use actcraft_audio::tempo;
 pub use actcraft_audio::{BeatClock, GridLine};
@@ -175,6 +176,8 @@ pub struct Engine {
     running_sequences: Vec<(String, chrono::DateTime<chrono::FixedOffset>)>,
     /// Hits that are on now, with when they end.
     running_hits: Vec<crate::hits::RunningHit>,
+    /// WLED presets asked for, waiting for the host to send them (see `wled.rs`).
+    wled_recalls: Vec<(String, u16)>,
     /// Since when fades and effects are held (lighting freeze).
     frozen_at: Option<chrono::DateTime<chrono::FixedOffset>>,
     /// Messages for the person, newest last.
@@ -262,6 +265,7 @@ impl Engine {
             running_effects: Vec::new(),
             running_sequences: Vec::new(),
             running_hits: Vec::new(),
+            wled_recalls: Vec::new(),
             frozen_at: None,
             audio: None,
             loaded_song: None,

@@ -65,6 +65,8 @@ pub enum Thing {
     Cue,
     Sequence,
     Macro,
+    /// A preset saved on a WLED device, by the show's name for it.
+    WledPreset,
 }
 
 /// Commands a remote action can run on one thing of the show, and what that thing is.
@@ -79,6 +81,7 @@ pub const TARGETED: &[(&str, Thing)] = &[
     ("sequence.toggle", Thing::Sequence),
     ("sequence.stop", Thing::Sequence),
     ("macro.run", Thing::Macro),
+    ("wled.preset_recall", Thing::WledPreset),
 ];
 
 /// What a command acts on, when a remote action can aim it at one thing of the show.
@@ -94,6 +97,7 @@ pub fn names(e: &Engine, thing: Thing) -> Vec<String> {
         Thing::CueList | Thing::Cue => e.show.cue_lists.iter().map(|l| l.name.clone()).collect(),
         Thing::Sequence => e.show.sequences.iter().map(|s| s.name.clone()).collect(),
         Thing::Macro => e.show.macros.iter().map(|m| m.name.clone()).collect(),
+        Thing::WledPreset => e.show.wled_presets.iter().map(|w| w.name.clone()).collect(),
     }
 }
 
@@ -111,6 +115,7 @@ fn params_for(e: &Engine, command: &str, target: &str, cue: Option<usize>) -> Op
             json!({"list": list, "cue": cue})
         }
         Thing::Sequence => json!({"sequence": at(Thing::Sequence)?}),
+        Thing::WledPreset => json!({"wled_preset": at(Thing::WledPreset)?}),
         Thing::Macro => {
             at(Thing::Macro)?;
             json!({"name": target})

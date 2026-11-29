@@ -67,6 +67,8 @@ struct Host {
     wled_job: Option<std::sync::mpsc::Receiver<Result<Vec<actcraft_ui::WledDevice>, String>>>,
     /// Sends fixture colours to WLED LEDs (`None` while no fixture has any).
     wled_out: Option<actcraft_platform::wled::WledOut>,
+    /// Problems recalling WLED presets, from their threads, for the status line.
+    wled_errors: std::sync::Arc<std::sync::Mutex<Vec<String>>>,
     /// Band link: hosting, following, a connection being made, and when to try again.
     band_host: Option<actcraft_platform::band::BandHost>,
     /// Musicians' sheets in the browser, while on.
@@ -322,9 +324,44 @@ impl Host {
         }
     }
 
+    /// Sends the WLED presets the engine was asked for (a pad, a remote action...) to their devices
+    /// off the window's thread.
+    fn follow_wled_recalls(&mut self) {
+        let asks = self.app.engine().take_wled_recalls();
+        if asks.is_empty() {
+            return;
+        }
+        // One thread for the burst, the devices asked one after the other (a request takes a
+        // tenth of a second); problems come back to the status line.
+        let errors = std::sync::Arc::clone(&self.wled_errors);
+        let job = move || {
+            for (address, preset) in asks {
+                let result = address
+                    .parse::<std::net::Ipv4Addr>()
+                    .map_err(|e| e.to_string())
+                    .and_then(|ip| actcraft_platform::wled::recall(actcraft_platform::wled::device_at(ip), preset));
+                if let Err(e) = result
+                    && let Ok(mut list) = errors.lock()
+                    && list.len() < 16
+                {
+                    list.push(format!("{address}: {e}"));
+                }
+            }
+        };
+        if let Err(e) = std::thread::Builder::new().name("actcraft-wled-preset".into()).spawn(job) {
+            self.app.engine().say_error_with("WLED: {error}", vec![MessageArg::plain("error", e.to_string())]);
+        }
+    }
+
     /// Hands the WLED sender what each fixture's LEDs should show: the colour it sends now,
-    /// blackout and master included. Sends only while some fixture has WLED LEDs.
+    /// blackout and master included. Sends only while some fixture has WLED LEDs. Also sends the
+    /// presets asked for and reports what went wrong with them.
     fn follow_wled_out(&mut self) {
+        self.follow_wled_recalls();
+        let errors: Vec<String> = self.wled_errors.lock().map(|mut l| std::mem::take(&mut *l)).unwrap_or_default();
+        for e in errors {
+            self.app.engine().say_error_with("WLED: {error}", vec![MessageArg::plain("error", e)]);
+        }
         use actcraft_platform::wled;
         let engine = self.app.engine();
         let colours: std::collections::HashMap<wled::WledLeds, [u8; 3]> = engine
@@ -1127,6 +1164,7 @@ fn main() {
                 hue_out: None,
                 wled_job: None,
                 wled_out: None,
+                wled_errors: std::sync::Arc::default(),
                 band_host: None,
                 sheets_web: None,
                 web_scores: std::collections::HashMap::new(),
@@ -1208,7 +1246,14 @@ fn wled_device(d: actcraft_platform::wled::WledDevice) -> actcraft_ui::WledDevic
             }
         })
         .collect();
-    actcraft_ui::WledDevice { address: d.address.to_string(), name: d.name, version: d.version, leds: d.leds, segments }
+    actcraft_ui::WledDevice {
+        address: d.address.to_string(),
+        name: d.name,
+        version: d.version,
+        leds: d.leds,
+        segments,
+        presets: d.presets,
+    }
 }
 
 /// What a Hue request running on its own thread came back with.

@@ -203,12 +203,12 @@ impl ActCraftApp {
         self.hue_settings(ui);
         ui.add_space(12.0);
         ui.separator();
-        self.wled_settings(ui);
+        self.wled_settings(ui, e);
     }
 
     /// WLED: finding LED strips running WLED on the local network (or at an address typed in)
     /// and listing what each is. Nothing is sent to a device from here.
-    pub(crate) fn wled_settings(&mut self, ui: &mut Ui) {
+    pub(crate) fn wled_settings(&mut self, ui: &mut Ui, e: &mut Engine) {
         let t = self.tokens;
         ui.label(RichText::new("WLED").strong());
         ui.label(
@@ -235,7 +235,9 @@ impl ActCraftApp {
         if find {
             self.wled_find = Some(self.wled_address.trim().to_owned());
         }
-        match &self.platform.wled_devices {
+        let mut add = None;
+        let devices = self.platform.wled_devices.clone();
+        match &devices {
             Some(Ok(found)) if found.is_empty() => {
                 ui.label(RichText::new(tr("No WLED device answered on this network.")).color(t.text_dim));
             }
@@ -253,12 +255,88 @@ impl ActCraftApp {
                             .color(t.text_dim),
                         );
                     }
+                    if !d.presets.is_empty() {
+                        self.wled_preset_pick_ui(ui, d, &mut add);
+                    }
                 }
             }
             Some(Err(e)) => {
                 ui.label(RichText::new(e).color(t.danger));
             }
             None => {}
+        }
+        if let Some(prm) = add {
+            self.run(e, "wled.preset_add", prm);
+        }
+        self.wled_show_presets_ui(ui, e);
+    }
+
+    /// A device's presets to pick from, and adding the one picked to the show under the device's
+    /// and the preset's names.
+    fn wled_preset_pick_ui(&mut self, ui: &mut Ui, d: &crate::WledDevice, add: &mut Option<serde_json::Value>) {
+        ui.horizontal_wrapped(|ui| {
+            let picked = (self.wled_pick.0 == d.address).then_some(self.wled_pick.1);
+            let shown = picked
+                .and_then(|n| d.presets.iter().find(|(id, _)| *id == n))
+                .map_or_else(|| tr("Choose a preset").to_owned(), |(_, name)| name.clone());
+            ui.label(tr("Its presets"));
+            egui::ComboBox::from_id_salt(("wled-presets", &d.address))
+                .selected_text(shown)
+                .show_ui(ui, |ui| {
+                    for (id, name) in &d.presets {
+                        if ui.selectable_label(picked == Some(*id), name).clicked() {
+                            self.wled_pick = (d.address.clone(), *id);
+                        }
+                    }
+                })
+                .response
+                .widget_info(|| {
+                    egui::WidgetInfo::labeled(egui::Role::ComboBox, true, format!("{} ({})", tr("Its presets"), d.name))
+                });
+            let r = ui
+                .add_enabled(picked.is_some(), egui::Button::new(tr("Add to the show")))
+                .on_hover_text(tr("Pads, remote actions, controller buttons and DMX triggers can then recall it"));
+            let name = format!("{} ({})", tr("Add to the show"), d.name);
+            r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, picked.is_some(), &name));
+            if r.clicked()
+                && let Some((_, preset)) = picked.and_then(|n| d.presets.iter().find(|(id, _)| *id == n))
+            {
+                *add = Some(json!({
+                    "name": format!("{}: {preset}", d.name),
+                    "address": d.address,
+                    "preset": self.wled_pick.1,
+                }));
+            }
+        });
+    }
+
+    /// The WLED presets the show keeps: each can be tried and removed.
+    fn wled_show_presets_ui(&mut self, ui: &mut Ui, e: &mut Engine) {
+        if e.show.wled_presets.is_empty() {
+            return;
+        }
+        ui.label(RichText::new(tr("WLED presets in this show")).strong());
+        let mut run: Option<(&str, serde_json::Value)> = None;
+        egui::Grid::new("wled-show-presets").num_columns(3).striped(true).show(ui, |ui| {
+            for (i, w) in e.show.wled_presets.iter().enumerate() {
+                ui.label(format!("{} \u{b7} {} #{}", w.name, w.address, w.preset));
+                let r = ui.button(tr("Recall"));
+                let name = format!("{} ({})", tr("Recall"), w.name);
+                r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &name));
+                if r.clicked() {
+                    run = Some(("wled.preset_recall", json!({"wled_preset": i})));
+                }
+                let r = ui.button(tr("Remove"));
+                let name = format!("{} ({})", tr("Remove"), w.name);
+                r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &name));
+                if r.clicked() {
+                    run = Some(("wled.preset_remove", json!({"wled_preset": i})));
+                }
+                ui.end_row();
+            }
+        });
+        if let Some((id, prm)) = run {
+            self.run(e, id, prm);
         }
     }
 

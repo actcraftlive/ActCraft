@@ -210,6 +210,8 @@ pub struct WledDevice {
     pub version: String,
     pub leds: u32,
     pub segments: Vec<WledPart>,
+    /// The presets saved on it: number (1-250) and name.
+    pub presets: Vec<(u16, String)>,
 }
 
 /// A segment of a WLED device: in words ("Front (LEDs 1-60)"), its first LED (from 0) and how
@@ -336,6 +338,8 @@ pub struct ActCraftApp {
     wled_find: Option<String>,
     /// The address typed in Settings > Lighting for a WLED device mDNS doesn't reach.
     wled_address: String,
+    /// The WLED preset picked in Settings > Lighting to add to the show: device address and number.
+    wled_pick: (String, u16),
     /// What Settings > Band asked for, and the host address and code being typed.
     band_request: Option<BandRequest>,
     band_draft: (String, String),
@@ -456,6 +460,7 @@ impl ActCraftApp {
             hue_request: None,
             wled_find: None,
             wled_address: String::new(),
+            wled_pick: (String::new(), 0),
             band_request: None,
             band_draft: (String::new(), String::new()),
             picked_songs: std::collections::HashSet::new(),
