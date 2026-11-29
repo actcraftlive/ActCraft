@@ -53,5 +53,6 @@ output above.
 The presets saved on a device are listed with it. Pick one under **Its presets** and **Add to
 the show**: it is kept as "device: preset" under **WLED presets in this show**, where **Recall** tries
 it. A pad, a remote action, a controller button or a DMX trigger recalls it with **Recall a WLED
-preset** and the preset under **Acts on**, so the device runs its own effect on its own clock. While
+preset** and the preset under **Acts on**, so the device runs its own effect on its own clock. A cue recalls one too: pick it under the cue's
+**Also** in the Presets window ("Recall ..."); a song's light cues then recall it at their bar. While
 a fixture sends to the same LEDs, the fixture's colour wins.

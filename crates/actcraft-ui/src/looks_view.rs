@@ -613,6 +613,10 @@ impl ActCraftApp {
                     let shown = |v: &str| match v {
                         "" => tr("Nothing more").to_owned(),
                         STOP_ALL => tr("Stop all sequences and effects").to_owned(),
+                        // A WLED preset is recalled on its device, not started here.
+                        name if e.show.wled_presets.iter().any(|w| w.name == name) => {
+                            tr("Recall {name}").replace("{name}", name)
+                        }
                         name => tr("Start {name}").replace("{name}", name),
                     };
                     let mut pick = now.clone();
@@ -621,8 +625,13 @@ impl ActCraftApp {
                         .selected_text(shown(&now))
                         .show_ui(ui, |ui| {
                             ui.selectable_value(&mut pick, String::new(), shown(""));
-                            for name in
-                                e.show.sequences.iter().map(|s| &s.name).chain(e.show.effects.iter().map(|f| &f.name))
+                            for name in e
+                                .show
+                                .sequences
+                                .iter()
+                                .map(|s| &s.name)
+                                .chain(e.show.effects.iter().map(|f| &f.name))
+                                .chain(e.show.wled_presets.iter().map(|w| &w.name))
                             {
                                 ui.selectable_value(&mut pick, name.clone(), shown(name));
                             }

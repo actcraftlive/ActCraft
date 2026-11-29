@@ -29,6 +29,15 @@ impl Engine {
     pub fn take_wled_recalls(&mut self) -> Vec<(String, u16)> {
         std::mem::take(&mut self.wled_recalls)
     }
+
+    /// Asks the host to recall a preset (a device's address and the preset's number); the
+    /// oldest ask goes when too many wait.
+    pub(crate) fn ask_wled_recall(&mut self, ask: (String, u16)) {
+        if self.wled_recalls.len() >= MAX_WAITING {
+            self.wled_recalls.remove(0);
+        }
+        self.wled_recalls.push(ask);
+    }
 }
 
 /// `wled.preset_add {name, address, preset}`: the preset numbered `preset` (1-250) on the WLED
@@ -74,10 +83,7 @@ pub fn wled_preset_recall(e: &mut Engine, prm: &Value) -> CommandResult {
     let i = p::index(prm, "wled_preset", e.show.wled_presets.len())?;
     let Some(w) = e.show.wled_presets.get(i) else { return Err(invalid("no such WLED preset")) };
     let ask = (w.address.clone(), w.preset);
-    if e.wled_recalls.len() >= MAX_WAITING {
-        e.wled_recalls.remove(0);
-    }
-    e.wled_recalls.push(ask);
+    e.ask_wled_recall(ask);
     Ok(Value::Null)
 }
 
@@ -121,6 +127,26 @@ mod tests {
         assert_eq!(back, e.show.wled_presets);
         assert!(e.run("wled.preset_remove", &json!({"wled_preset": 0})).is_ok());
         assert!(e.show.wled_presets.is_empty());
+    }
+
+    /// A cue recalls it when it goes, also from the song's lighting lane, each time it goes.
+    #[test]
+    fn a_cue_recalls_a_wled_preset_each_time_it_goes() {
+        let mut e = engine();
+        let _ = e.run("wled.preset_add", &json!({"name": "Strip: Calm", "address": "192.168.1.21", "preset": 5}));
+        let _ = e.run("fixture.add", &json!({"kind": "dimmer", "universe": 1}));
+        let _ = e.run("preset.store", &json!({"name": "Dark"}));
+        let _ = e.run("cue_list.add", &json!({"name": "Main"}));
+        let _ = e.run("cue.add", &json!({"list": 0, "preset": 0, "name": "Verse"}));
+        let _ = e.run("cue.add", &json!({"list": 0, "preset": 0, "name": "Chorus"}));
+        assert!(e.run("cue.set", &json!({"list": 0, "cue": 0, "starts": ["Strip: Calm"]})).is_ok());
+        assert!(e.run("cue.set", &json!({"list": 0, "cue": 1, "starts": ["Nope"]})).is_err());
+        assert!(e.run("cue.go", &json!({"list": 0})).is_ok());
+        assert_eq!(e.take_wled_recalls(), vec![("192.168.1.21".to_owned(), 5)]);
+        assert!(e.run("cue.go", &json!({"list": 0})).is_ok(), "on to Chorus");
+        assert!(e.take_wled_recalls().is_empty(), "Chorus recalls nothing");
+        assert!(e.run("cue.jump", &json!({"list": 0, "cue": 0})).is_ok());
+        assert_eq!(e.take_wled_recalls().len(), 1, "again when the cue goes again");
     }
 
     /// A pad, a foot switch, a controller button or a desk channel recalls it by name.

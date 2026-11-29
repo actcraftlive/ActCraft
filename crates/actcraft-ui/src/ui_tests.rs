@@ -1157,6 +1157,29 @@ fn a_sequence_is_recorded_step_by_step_and_a_cue_starts_it() {
     assert_eq!(starts, vec!["Sweep".to_owned()]);
 }
 
+/// A cue also recalls a WLED preset: picked like a sequence, said as "Recall".
+#[test]
+fn a_cue_also_recalls_a_wled_preset() {
+    let (mut h, engine) = window(|e| {
+        let _ = e.run("fixture.add", &json!({"kind": "dimmer", "universe": 1}));
+        let _ = e.run("preset.store", &json!({"name": "Dark"}));
+        let _ = e.run("cue_list.add", &json!({"name": "Main"}));
+        let _ = e.run("cue.add", &json!({"list": 0, "preset": 0, "name": "Verse"}));
+        let _ = e.run("wled.preset_add", &json!({"name": "Strip: Calm", "address": "10.0.0.7", "preset": 5}));
+    });
+    h.state_mut().show_presets();
+    frames(&mut h, 3);
+    h.get_by_label("Also, Verse").click_accesskit();
+    frames(&mut h, 2);
+    h.get_by_label("Recall Strip: Calm").click_accesskit();
+    frames(&mut h, 3);
+    let starts = with(&engine, |e| e.show.cue_lists[0].cues[0].starts.clone());
+    assert_eq!(starts, vec!["Strip: Calm".to_owned()]);
+    h.get_by_role_and_label(Role::Button, "Go").click_accesskit();
+    frames(&mut h, 2);
+    assert_eq!(with(&engine, |e| e.take_wled_recalls()), vec![("10.0.0.7".to_owned(), 5)]);
+}
+
 #[test]
 fn the_help_opens_with_f1_and_goes_from_page_to_page() {
     let (mut h, _engine) = window(|_| {});

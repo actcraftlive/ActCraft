@@ -135,6 +135,12 @@ impl Engine {
             self.running_effects.push((name.to_owned(), now));
             return true;
         }
+        // A WLED preset runs on its device, by its own clock: started means asked for once.
+        if let Some(w) = self.show.wled_presets.iter().find(|w| w.name == name) {
+            let ask = (w.address.clone(), w.preset);
+            self.ask_wled_recall(ask);
+            return true;
+        }
         false
     }
 
@@ -383,8 +389,11 @@ pub fn cue_set(e: &mut Engine, prm: &Value) -> CommandResult {
     let starts = names("starts")?;
     let stops = names("stops")?;
     for n in starts.iter().flatten() {
-        if !e.show.sequences.iter().any(|s| s.name == *n) && !e.show.effects.iter().any(|f| f.name == *n) {
-            return Err(invalid(format!("no sequence or effect called `{n}`")));
+        if !e.show.sequences.iter().any(|s| s.name == *n)
+            && !e.show.effects.iter().any(|f| f.name == *n)
+            && !e.show.wled_presets.iter().any(|w| w.name == *n)
+        {
+            return Err(invalid(format!("no sequence, effect or WLED preset called `{n}`")));
         }
     }
     let preset = if prm.get("preset").is_some_and(Value::is_null) { Some(String::new()) } else { preset_name(e, prm)? };

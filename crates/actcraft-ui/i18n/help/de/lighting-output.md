@@ -55,5 +55,6 @@ Die Presets, die auf einem Gerät gespeichert sind, stehen bei ihm. Eines unter 
 und **Zur Show hinzufügen**: Es steht dann als „Gerät: Preset“ unter **WLED-Presets in dieser Show**,
 wo **Abrufen** es ausprobiert. Ein Pad, eine Fernaktion, eine Controller-Taste oder ein DMX-Auslöser
 ruft es mit **WLED-Preset abrufen** und dem Preset unter **Wirkt auf** ab, so läuft auf dem Gerät
-sein eigener Effekt in seinem eigenen Takt. Solange ein Gerät der Show an dieselben LEDs sendet,
+sein eigener Effekt in seinem eigenen Takt. Auch ein Cue ruft es ab: im Fenster Presets unter
+**Außerdem** beim Cue wählen („… abrufen“); die Licht-Cues eines Songs rufen es dann an ihrem Takt ab. Solange ein Gerät der Show an dieselben LEDs sendet,
 gewinnt dessen Farbe.
