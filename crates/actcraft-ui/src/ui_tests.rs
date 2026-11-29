@@ -282,6 +282,46 @@ fn pad_pages_are_gone_through_and_a_pad_is_moved_to_another_page() {
     assert!(h.query_by_role_and_label(Role::Button, "Remove (Outro)").is_some());
 }
 
+/// A pad fires a hit chosen by name: the pad editor asks what the command acts on.
+#[test]
+fn a_pad_is_aimed_at_a_hit() {
+    let (mut h, engine) = window(|e| {
+        let _ = e.run("fixture.add", &json!({"kind": "dimmer", "universe": 1}));
+        let _ = e.run("fixture.set", &json!({"fixture": 0, "values": {"intensity": 1.0}}));
+        let _ = e.run("preset.store", &json!({"name": "Fog on"}));
+        let _ = e.run("fixture.set", &json!({"fixture": 0, "values": {"intensity": 0.0}}));
+        let _ = e.run("hit.set", &json!({"name": "Fog", "preset": 0, "seconds": 0.5}));
+    });
+    frames(&mut h, 3);
+    h.get_by_role_and_label(Role::Button, "Add pads\u{2026}").click_accesskit();
+    frames(&mut h, 3);
+    h.get_by_role_and_label(Role::TextInput, "Label").focus();
+    frames(&mut h, 1);
+    h.get_by_role_and_label(Role::TextInput, "Label").type_text("Smoke");
+    frames(&mut h, 2);
+    h.get_by_role_and_label(Role::ComboBox, "Runs").click_accesskit();
+    frames(&mut h, 2);
+    h.get_by_label("Fire a hit").click_accesskit();
+    frames(&mut h, 2);
+    let add_is_off = |h: &Harness<'static, ActCraftApp>| {
+        use egui_kittest::kittest::NodeT;
+        h.get_by_role_and_label(Role::Button, "Add pad").accesskit_node().is_disabled()
+    };
+    assert!(add_is_off(&h), "the hit is chosen first");
+    h.get_by_role_and_label(Role::ComboBox, "Acts on").click_accesskit();
+    frames(&mut h, 2);
+    h.get_by_label("Fog").click_accesskit();
+    frames(&mut h, 2);
+    assert!(!add_is_off(&h));
+    h.get_by_role_and_label(Role::Button, "Add pad").click_accesskit();
+    frames(&mut h, 3);
+    let got = with(&engine, |e| e.show.pads.first().map(|p| (p.label.clone(), p.command.clone(), p.target.clone())));
+    assert_eq!(got, Some(("Smoke".to_owned(), "hit.fire".to_owned(), "Fog".to_owned())));
+    h.get_by_role_and_label(Role::Button, "Smoke").click_accesskit();
+    frames(&mut h, 2);
+    assert_eq!(with(&engine, |e| e.dmx.universe(1).and_then(|u| u.first().copied())), Some(255), "the pad fired it");
+}
+
 #[test]
 fn a_lighting_cue_shows_on_the_lane_with_its_bar_and_moves_by_beats() {
     let (mut h, engine) = window(|e| {

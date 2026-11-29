@@ -27,7 +27,8 @@ weiter.
 ## Pads {#pads}
 
 Pads sind Knöpfe unten im Fenster (**Pads hinzufügen …**). Ein Pad führt einen Befehl oder ein
-Makro aus oder schaltet etwas ein und aus (einen Ablauf, die Schleife). Pads haben Seiten
+Makro aus oder schaltet etwas ein und aus (einen Ablauf, die Schleife). Ein Befehl, der auf ein
+Ding wirkt (ein Preset, einen Stoß, einen Cue, einen Ablauf), fragt unter **Wirkt auf**, welches. Pads haben Seiten
 (Pads > Nächste Seite).
 
 ## OSC und Gamecontroller {#osc}

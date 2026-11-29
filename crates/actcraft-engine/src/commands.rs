@@ -977,7 +977,7 @@ pub fn all() -> Vec<Command<Engine>> {
             "Add pad",
             "",
             None,
-            "{label: text, colour?: #rrggbb, command?: id (one that needs nothing more), macro?: name, fader?: master|song|bus, bus?: index, toggle?: metronome|loop_song|autoplay|blackout|freeze|blind, page?: index (the page shown without)} (a command, a macro, a fader or a toggle) -> {pad: index}",
+            "{label: text, colour?: #rrggbb, command?: id (one that needs nothing more, or one that acts on a thing: preset.recall, hit.fire, cue.go, cue.back, cue_list.stop, cue.jump, sequence.start, sequence.toggle, sequence.stop, macro.run), target?: name of its preset, hit, cue list, sequence or macro, cue?: index (cue.jump), macro?: name, fader?: master|song|bus, bus?: index, toggle?: metronome|loop_song|autoplay|blackout|freeze|blind, page?: index (the page shown without)} (a command, a macro, a fader or a toggle) -> {pad: index}",
             crate::pads::pad_add,
         ),
         cmd("pad.remove", "Remove pad", "", None, "{pad: index}", crate::pads::pad_remove),

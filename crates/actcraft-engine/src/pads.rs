@@ -51,13 +51,25 @@ pub fn pad_add(e: &mut Engine, prm: &Value) -> CommandResult {
     if kinds.iter().filter(|k| **k).count() != 1 {
         return Err(invalid("a pad runs a command or a macro, moves a volume or switches something: one of them"));
     }
-    if (!command.is_empty() && !crate::remote::runnable(&command))
-        || (!macro_name.is_empty() && !Macro::valid_name(&macro_name))
-    {
+    if !macro_name.is_empty() && !Macro::valid_name(&macro_name) {
         return Err(invalid("a pad runs a command that needs nothing more, or a macro"));
     }
+    // A command may act on one preset, hit, cue list, sequence or macro, named by `target`.
+    let aim = if command.is_empty() {
+        if p::opt_str_max(prm, "target", 64)?.is_some_and(|t| !t.trim().is_empty()) {
+            return Err(invalid("that command does not act on a preset, hit, cue list, sequence or macro"));
+        }
+        None
+    } else {
+        Some(crate::remote::aim_param(e, prm, "a pad runs a command that needs nothing more, or a macro")?)
+    };
     let page = page_param(prm, "page")?.unwrap_or(e.pad_page);
-    let mut pad = Pad { label, command, macro_name, fader, toggle, page: page_u8(page), ..Pad::default() };
+    let mut pad = Pad { label, macro_name, fader, toggle, page: page_u8(page), ..Pad::default() };
+    if let Some(aim) = aim {
+        pad.command = aim.command;
+        pad.target = aim.target;
+        pad.cue = aim.cue;
+    }
     if let Some(c) = p::opt_str_max(prm, "colour", 16)? {
         if parse_colour(c).is_none() {
             return Err(invalid("`colour` must look like #rrggbb"));
@@ -99,7 +111,9 @@ pub fn pad_list(e: &mut Engine, _prm: &Value) -> CommandResult {
             .pads
             .iter()
             .map(|p| {
-                json!({"label": p.label, "colour": p.colour, "command": p.command, "macro": p.macro_name, "fader": p.fader, "toggle": p.toggle, "page": p.page})
+                let mut v = json!({"label": p.label, "colour": p.colour, "command": p.command, "macro": p.macro_name, "fader": p.fader, "toggle": p.toggle, "page": p.page});
+                crate::remote::aim_json(&mut v, &p.target, p.cue);
+                v
             })
             .collect(),
     ))
@@ -200,10 +214,10 @@ pub fn pad_press(e: &mut Engine, prm: &Value) -> CommandResult {
         let ran = e.run_macro(&pad.macro_name)?;
         return Ok(json!({"ran": ran}));
     }
-    if !crate::remote::runnable(&pad.command) {
+    let Some(prm) = crate::remote::aimed_params(e, &pad.command, &pad.target, pad.cue) else {
         return Err(failed("this pad's command can't run without more"));
-    }
-    e.run(&pad.command, &Value::Null)?;
+    };
+    e.run(&pad.command, &prm)?;
     Ok(json!({"ran": 1}))
 }
 
@@ -308,5 +322,44 @@ mod tests {
         // A file from elsewhere can't put a pad past the last page.
         let file = br#"{"format":"actcraft-show","version":1,"name":"P","pads":[{"label":"X","command":"transport.toggle","page":200}]}"#;
         assert_eq!(actcraft_show::Show::from_bytes(file).map(|s| s.pads[0].page).ok(), Some(7));
+    }
+
+    /// The owner's case for hits: a pad fires the fog burst by name, and others recall a preset
+    /// or go to a cue, as a MIDI remote action can.
+    #[test]
+    fn a_pad_fires_the_hit_or_goes_to_the_cue_it_names() {
+        let mut e = Engine::new(Box::new(crate::MemoryServices::default()));
+        let _ = e.run("fixture.add", &json!({"kind": "dimmer", "universe": 1, "address": 1}));
+        let _ = e.run("fixture.set", &json!({"fixture": 0, "values": {"intensity": 1.0}}));
+        let _ = e.run("preset.store", &json!({"name": "Fog on", "fixture": 0}));
+        let _ = e.run("fixture.set", &json!({"fixture": 0, "values": {"intensity": 0.0}}));
+        let _ = e.run("hit.set", &json!({"name": "Fog", "preset": 0, "seconds": 0.5}));
+        let _ = e.run("cue_list.add", &json!({"name": "Main"}));
+        let _ = e.run("cue.add", &json!({"list": 0, "preset": 0}));
+        let _ = e.run("cue.add", &json!({"list": 0, "preset": 0}));
+        let add = |e: &mut Engine, prm: Value| e.run("pad.add", &prm);
+        assert_eq!(
+            add(&mut e, json!({"label": "Fog", "command": "hit.fire", "target": "Fog"})).ok(),
+            Some(json!({"pad": 0}))
+        );
+        assert!(add(&mut e, json!({"label": "Chorus", "command": "cue.jump", "target": "Main", "cue": 1})).is_ok());
+        assert!(add(&mut e, json!({"label": "X", "command": "hit.fire"})).is_err(), "names no hit");
+        assert!(add(&mut e, json!({"label": "X", "command": "hit.fire", "target": "Smoke"})).is_err());
+        assert!(
+            add(&mut e, json!({"label": "X", "macro": "INTRO", "target": "Fog"})).is_err(),
+            "a macro pad aims at nothing"
+        );
+        assert_eq!(e.run("pad.press", &json!({"pad": 0})).ok(), Some(json!({"ran": 1})));
+        assert_eq!(e.dmx.universe(1).and_then(|u| u.first().copied()), Some(255), "the hit is on");
+        assert!(e.run("pad.press", &json!({"pad": 1})).is_ok());
+        assert_eq!(e.cue_position(0), Some(1));
+        let list = e.run("pad.list", &Value::Null).ok().unwrap_or_default();
+        assert_eq!(list[0]["target"], json!("Fog"));
+        assert_eq!(list[1]["cue"], json!(1));
+        let back = actcraft_show::Show::from_bytes(&e.show.to_bytes()).map(|s| s.pads).unwrap_or_default();
+        assert_eq!(back, e.show.pads);
+        // The hit gone, the pad says so instead of doing something else.
+        let _ = e.run("hit.remove", &json!({"hit": 0}));
+        assert!(e.run("pad.press", &json!({"pad": 0})).is_err());
     }
 }

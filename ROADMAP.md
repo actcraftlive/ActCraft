@@ -20,6 +20,7 @@ Legend: ✅ done · 🔶 partly done · ⬜ not started
 | M10 | Band sheets: sheets per musician, a browser view for musicians, MIDI to notes, setlist PDF | ✅ sheets per musician, setlist PDF, MIDI to notes, sheets in the browser |
 | M11 | Light sequences: animations for moving heads, steps on the click, started by cues | 🔶 sequences done; more from the owner's list to come |
 | M12 | Help: a manual with how-tos and screenshots in the program, in every language, opened from the settings it explains | ✅ done |
+| M13 | WLED: LED strips on the network found, following fixtures, their own presets from cues and pads | ⬜ planned |
 
 ## Next up
 
@@ -57,6 +58,14 @@ they have (details under M3 and M4–M6):
 Found when looking the program over on 2026-11-29 (`gamepad.add` already promised a target):
 
 14. ✅ M7–M9: game controller buttons and DMX triggers with a target, like remote actions
+15. ✅ M3: pads with a target: a pad fires a chosen hit, recalls a preset, goes to a cue, starts a
+    sequence (the editor asks under "Acts on")
+
+Asked for by the owner on 2026-11-29 ("maybe WLED control too"; details under M13):
+
+16. ⬜ M13: WLED devices found on the network and listed
+17. ⬜ M13: a WLED strip follows a fixture's colour and brightness
+18. ⬜ M13: WLED's own presets from cues, pads and remote actions
 
 ## Quality and open questions
 
@@ -196,7 +205,9 @@ Found when looking the program over on 2026-11-29 (`gamepad.add` already promise
 - ✅ Pads: buttons along the bottom of the window that run a command or a macro with one press,
   in a named colour (`pad.add`, `pad.remove`, `pad.list`, `pad.press`; Edit pads); faders for
   the master, the song or a bus volume (`pad.add {fader}`); toggles that switch the click,
-  looping the song or playing the next song and show whether they are on (`pad.add {toggle}`)
+  looping the song or playing the next song and show whether they are on (`pad.add {toggle}`);
+  a pad's command can act on one preset, hit, cue list or cue, sequence or macro, chosen by name
+  under "Acts on" (`pad.add {target, cue}`)
 - ✅ Pad pages (control pages): pads sit on up to eight pages and the bar shows one at a time;
   Page before and Next page in the bar and in the Pads menu (so keys, MIDI and OSC turn pages),
   a pad moved to another page while editing; OSC pad numbers count on the page shown
@@ -396,12 +407,32 @@ Asked for by the owner on 2026-11-24 ("whole runs as a cue, so moving heads can 
   puts the preset on top for that long, then puts back exactly what those channels were before.
   Hits belong to no cue list, so a cue taking over leaves them alone. Fired from the song's
   lighting lane at a bar, from the Presets window and by a command (`hit.*`, `song.light_cue_add
-  {hit}`); pads and foot switches next
+  {hit}`); pads, foot switches, game controller buttons and desk channels fire a chosen hit too
+  (`pad.add {command: "hit.fire", target}`, `remote.add`, `gamepad.add`, `dmx.trigger_add`)
 - ✅ Presets keep every channel (owner, 2026-11-24: "why are only 7 values of my 13-value DMX
   profile stored? Switching the light on is not in my preset"): channels without a named
   attribute (the LM70SR's dimmer/strobe, colour macro, speed, reset) were stored once per
   fixture, so only the first one was kept. Each such channel is now stored by its number, and
   recall, fades, sequences and hits set it
+
+## M13 WLED ⬜
+
+Asked for by the owner on 2026-11-29. WLED is open firmware for LED strips and matrices on
+ESP boards; it can be reached on the local network without an account or pairing. One pull
+request per step, in this order:
+
+1. ⬜ Find WLED devices: Settings > Lighting looks for them on this network (mDNS `_wled._tcp`,
+   as for the Hue bridge, which shares the code) or takes an address, and lists each with its
+   name, number of LEDs and segments (its JSON API, `/json/info`). Nothing is sent to a device in
+   this step
+2. ⬜ A strip follows a fixture: like a Hue light, a WLED device (or one of its segments) shows the
+   colour and brightness a fixture sends, blackout and master included, over WLED's realtime UDP
+   protocol (DRGB, port 21324) so it keeps up with fades and effects; when ActCraft stops sending,
+   the device goes back to what it did by itself after a few seconds. No settings on the device
+   are changed (a strip set up for E1.31 or Art-Net already works as a fixture through the DMX
+   outputs)
+3. ⬜ The device's own presets and effects: a cue, a pad, a remote action or a hit can recall one of
+   the device's presets by name (read from the device), so its effects run on its own clock
 
 ## M12 Help and how-tos ✅
 

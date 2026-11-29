@@ -721,8 +721,15 @@ pub struct Pad {
     pub label: String,
     /// `#rrggbb`.
     pub colour: String,
-    /// A command id that needs nothing more; empty when the pad runs a macro.
+    /// A command id that needs nothing more, or one that acts on the thing named by `target`;
+    /// empty when the pad runs a macro.
     pub command: String,
+    /// As in [`RemoteAction::target`]: the preset, hit, cue list, sequence or macro, by name.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub target: String,
+    /// For `cue.jump`: the cue's place in the cue list named by `target`, from 0.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub cue: Option<usize>,
     /// A macro's name; empty when the pad runs a command.
     #[serde(rename = "macro")]
     pub macro_name: String,
@@ -742,6 +749,8 @@ impl Default for Pad {
             label: String::new(),
             colour: "#4f9cf0".to_owned(),
             command: String::new(),
+            target: String::new(),
+            cue: None,
             macro_name: String::new(),
             fader: None,
             toggle: None,
