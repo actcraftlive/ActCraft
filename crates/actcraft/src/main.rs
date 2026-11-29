@@ -63,6 +63,8 @@ struct Host {
     hue_job: Option<std::sync::mpsc::Receiver<HueAnswer>>,
     /// Sends fixture colours to the paired bridge's lights (`None` when not paired).
     hue_out: Option<actcraft_platform::hue::HueOut>,
+    /// A WLED search running off the window's thread.
+    wled_job: Option<std::sync::mpsc::Receiver<Result<Vec<actcraft_ui::WledDevice>, String>>>,
     /// Band link: hosting, following, a connection being made, and when to try again.
     band_host: Option<actcraft_platform::band::BandHost>,
     /// Musicians' sheets in the browser, while on.
@@ -137,6 +139,7 @@ impl eframe::App for Host {
         self.follow_gamepads();
         self.follow_hue();
         self.follow_hue_out();
+        self.follow_wled();
         self.follow_band();
         for (address, value) in actcraft_platform::osc_in::drain(&self.osc_queue) {
             self.app.engine().osc_in(&address, value);
@@ -202,6 +205,44 @@ impl eframe::App for Host {
 }
 
 impl Host {
+    /// Starts a WLED search Settings asked for (one at a time, on a thread of its own: the
+    /// network may take seconds) and hands what it found to the window when it comes.
+    fn follow_wled(&mut self) {
+        if self.wled_job.is_none()
+            && let Some(typed) = self.app.take_wled_find()
+        {
+            let extra: Result<Vec<std::net::Ipv4Addr>, String> = if typed.is_empty() {
+                Ok(Vec::new())
+            } else {
+                typed.parse().map(|ip| vec![ip]).map_err(|_| {
+                    actcraft_ui::tr("{address} is not an address like 192.168.1.50").replace("{address}", &typed)
+                })
+            };
+            match extra {
+                Err(e) => self.app.platform.wled_devices = Some(Err(e)),
+                Ok(extra) => {
+                    let (tx, rx) = std::sync::mpsc::channel();
+                    let job = move || {
+                        let found = actcraft_platform::wled::find(std::time::Duration::from_secs(2), &extra);
+                        let _ = tx.send(found.map(|ds| ds.into_iter().map(wled_device).collect()));
+                    };
+                    match std::thread::Builder::new().name("actcraft-wled".into()).spawn(job) {
+                        Ok(_) => {
+                            self.wled_job = Some(rx);
+                            self.app.platform.wled_busy = true;
+                        }
+                        Err(e) => self.app.platform.wled_devices = Some(Err(e.to_string())),
+                    }
+                }
+            }
+        }
+        let Some(rx) = &self.wled_job else { return };
+        let Ok(found) = rx.try_recv() else { return };
+        self.wled_job = None;
+        self.app.platform.wled_busy = false;
+        self.app.platform.wled_devices = Some(found);
+    }
+
     /// Starts what Settings asked of the Hue bridge (one thing at a time) and hands the answer to
     /// the window when it comes.
     fn follow_hue(&mut self) {
@@ -1044,6 +1085,7 @@ fn main() {
                 gamepads: Gamepads::open().ok(),
                 hue_job: None,
                 hue_out: None,
+                wled_job: None,
                 band_host: None,
                 sheets_web: None,
                 web_scores: std::collections::HashMap::new(),
@@ -1101,6 +1143,27 @@ fn main() {
         eprintln!("ActCraft could not open its window: {e}");
         std::process::exit(1);
     }
+}
+
+/// A WLED device as the window lists it; segments in words, by name or number, with their LEDs
+/// counted from 1.
+fn wled_device(d: actcraft_platform::wled::WledDevice) -> actcraft_ui::WledDevice {
+    let segments = d
+        .segments
+        .iter()
+        .map(|s| {
+            let name = if s.name.is_empty() {
+                actcraft_ui::tr("Segment {n}").replace("{n}", &s.id.to_string())
+            } else {
+                s.name.clone()
+            };
+            let leds = actcraft_ui::tr("LEDs {from}-{to}")
+                .replace("{from}", &(u64::from(s.start) + 1).to_string())
+                .replace("{to}", &s.stop.to_string());
+            format!("{name} ({leds})")
+        })
+        .collect();
+    actcraft_ui::WledDevice { address: d.address.to_string(), name: d.name, version: d.version, leds: d.leds, segments }
 }
 
 /// What a Hue request running on its own thread came back with.

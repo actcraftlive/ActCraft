@@ -17,12 +17,14 @@ pub mod dmx_out;
 pub mod files;
 pub mod gamepad;
 pub mod hue;
+pub mod local_net;
 pub mod midi_in;
 pub mod midi_out;
 pub mod osc_in;
 pub mod serial;
 pub mod sheet_web;
 pub mod speech;
+pub mod wled;
 
 pub use actcraft_audio::StatusReader;
 pub use artnet_nodes::{ArtNode, discover as discover_artnet_nodes};

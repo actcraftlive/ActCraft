@@ -34,3 +34,13 @@ Cue-Liste, einen Cue, einen Ablauf oder ein Makro wirken, gewählt unter **Wirkt
 
 **Sicherheit:** Ein Moving Head bewegt sich, sobald er Pegel bekommt. Achte darauf, dass niemand
 im Weg steht.
+
+## WLED-LED-Streifen {#wled}
+
+LED-Streifen und -Matrizen mit WLED werden im Netzwerk gefunden: Einstellungen > Licht, **WLED-Geräte
+suchen**. Jedes erscheint mit Namen, Adresse, Anzahl der LEDs und Segmenten. Ein Gerät, das auf die
+Suche nicht antwortet (ein anderes Teilnetz, ein Netzwerk, das mDNS sperrt), lässt sich unter **Auch
+unter der Adresse** über seine Adresse hinzufügen. Von hier wird nichts an das Gerät gesendet.
+
+Ein Streifen, der in WLED auf E1.31 (sACN) oder Art-Net eingestellt ist, funktioniert schon jetzt
+als Gerät über einen Ausgang oben.
