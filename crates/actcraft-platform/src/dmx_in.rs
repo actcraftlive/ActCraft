@@ -33,8 +33,9 @@ pub struct DmxIn {
     addr: SocketAddr,
     quit: Arc<AtomicBool>,
     thread: Option<JoinHandle<()>>,
-    /// The sACN listener, unless its port could not be had (another program holds it).
-    sacn: Option<JoinHandle<()>>,
+    /// The sACN listener and where it listens, unless its port could not be had (another program
+    /// holds it).
+    sacn: Option<(JoinHandle<()>, SocketAddr)>,
 }
 
 impl DmxIn {
@@ -88,6 +89,11 @@ impl DmxIn {
     pub fn hears_sacn(&self) -> bool {
         self.sacn.is_some()
     }
+
+    /// Where sACN is heard (`None`: it is not).
+    pub fn sacn_addr(&self) -> Option<SocketAddr> {
+        self.sacn.as_ref().map(|(_, at)| *at)
+    }
 }
 
 impl Drop for DmxIn {
@@ -96,7 +102,7 @@ impl Drop for DmxIn {
         if let Some(t) = self.thread.take() {
             let _ = t.join();
         }
-        if let Some(t) = self.sacn.take() {
+        if let Some((t, _)) = self.sacn.take() {
             let _ = t.join();
         }
     }
@@ -133,8 +139,9 @@ fn listen_sacn(
     levels: DmxInLevels,
     wake: Arc<dyn Fn() + Send + Sync>,
     quit: Arc<AtomicBool>,
-) -> Result<JoinHandle<()>, String> {
+) -> Result<(JoinHandle<()>, SocketAddr), String> {
     let socket = UdpSocket::bind(at).map_err(|e| e.to_string())?;
+    let bound = socket.local_addr().map_err(|e| e.to_string())?;
     socket.set_read_timeout(Some(Duration::from_millis(200))).map_err(|e| e.to_string())?;
     if network {
         for u in 1..=SACN_UNIVERSES {
@@ -157,6 +164,7 @@ fn listen_sacn(
             }
         })
         .map_err(|e| e.to_string())
+        .map(|t| (t, bound))
 }
 
 /// An E1.31 data packet's universe and levels (at most 512); `None` for anything else (another
@@ -249,14 +257,14 @@ mod tests {
     #[test]
     fn sacn_packets_land_by_universe_one_below() {
         let levels = DmxInLevels::default();
-        // A free port for the sACN listener (given back at once).
-        let port =
-            UdpSocket::bind((Ipv4Addr::LOCALHOST, 0)).ok().and_then(|s| s.local_addr().ok()).map_or(0, |a| a.port());
-        let sacn_at = SocketAddr::from((Ipv4Addr::LOCALHOST, port));
+        // Port 0: the listener takes a free port and keeps it. (Finding a free port first and giving
+        // it back raced with other tests binding ports in between.)
+        let sacn_at = SocketAddr::from((Ipv4Addr::LOCALHOST, 0));
         let artnet_at = SocketAddr::from((Ipv4Addr::LOCALHOST, 0));
         let input = DmxIn::open_on(artnet_at, Some((sacn_at, false)), Arc::clone(&levels), Arc::new(|| {}));
         let Ok(input) = input else { return };
         assert!(input.hears_sacn());
+        let Some(sacn_at) = input.sacn_addr() else { return };
         let Ok(mut source) = sacn::source::SacnSource::with_ip("test", SocketAddr::from((Ipv4Addr::LOCALHOST, 0)))
         else {
             return;
