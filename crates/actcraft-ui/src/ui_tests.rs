@@ -1133,3 +1133,16 @@ fn a_remote_action_is_aimed_at_a_preset_and_at_a_cue() {
     assert_eq!(with(&engine, |e| e.midi_in(&[0x90, 61, 100])), 1);
     assert_eq!(with(&engine, |e| e.cue_position(0)), Some(1));
 }
+
+/// A narrow library list wraps a song's row; the tempo stays with its unit ("96 BPM", not "96"
+/// at the end of one line and "BPM" on the next).
+#[test]
+fn a_library_row_keeps_the_tempo_with_its_unit() {
+    let (mut h, _engine) = window(|e| {
+        let _ = e.run("song.add", &serde_json::Value::Null);
+        let _ = e.run("song.set", &json!({"title": "Paper Boats", "artist": "The Example Band", "bpm": 96.0}));
+    });
+    frames(&mut h, 3);
+    assert!(h.query_by_label_contains("96\u{a0}BPM").is_some(), "joined by a no-break space");
+    assert!(h.query_by_label_contains("96 BPM").is_none());
+}

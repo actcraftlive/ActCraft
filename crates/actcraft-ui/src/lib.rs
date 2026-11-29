@@ -995,7 +995,8 @@ impl ActCraftApp {
                 for id in ids {
                     let Some(s) = e.show.song(id) else { continue };
                     let current = e.current_song == Some(id);
-                    let text = format!("{}  ·  {}  ·  {:.0} BPM", s.title, s.artist, s.bpm);
+                    // A no-break space keeps the tempo and its unit on one line when the row wraps.
+                    let text = format!("{}  ·  {}  ·  {:.0}\u{a0}BPM", s.title, s.artist, s.bpm);
                     let r = ui.selectable_label(current, text);
                     if r.double_clicked() {
                         self.run(e, "queue.double_tap", json!({"song": id}));
