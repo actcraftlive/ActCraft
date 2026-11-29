@@ -63,12 +63,151 @@ pub(crate) struct RemoteDraft {
     pub kind: RemoteKind,
     pub channel: u8,
     pub number: u8,
+    pub aim: AimDraft,
+    pub learning: bool,
+}
+
+/// The command a trigger runs, being chosen: a MIDI remote action, a controller button and a DMX
+/// trigger all pick it the same way.
+#[derive(Debug, Clone, Default)]
+pub(crate) struct AimDraft {
     pub command: String,
     /// The preset, hit, cue list, sequence or macro the command acts on, by name; empty for none.
     pub target: String,
     /// For going to a cue: its place in the cue list.
     pub cue: usize,
-    pub learning: bool,
+}
+
+/// The visible labels of one place the command is picked in. Each place has its own, so two
+/// pickers on one settings page never share a name.
+pub(crate) struct AimLabels {
+    /// Keeps the combo boxes of each place apart.
+    pub salt: &'static str,
+    pub runs: &'static str,
+    pub acts_on: &'static str,
+    pub cue: &'static str,
+}
+
+impl AimDraft {
+    /// Whether it can be added: a command chosen, and for one that needs what it acts on, that
+    /// (and for going to a cue, a cue of the list).
+    pub fn ready(&self, e: &Engine) -> bool {
+        use actcraft_engine::remote::{Thing, runnable, thing_of};
+        !self.command.is_empty()
+            && match thing_of(&self.command) {
+                None => true,
+                Some(Thing::Cue) => {
+                    e.show.cue_lists.iter().find(|l| l.name == self.target).is_some_and(|l| self.cue < l.cues.len())
+                }
+                Some(_) => !self.target.is_empty() || runnable(&self.command),
+            }
+    }
+
+    /// Puts `command`, and `target` and `cue` when chosen, into a command's params.
+    pub fn put_into(&self, prm: &mut serde_json::Value) {
+        use actcraft_engine::remote::{Thing, thing_of};
+        prm["command"] = json!(self.command);
+        if !self.target.is_empty() {
+            prm["target"] = json!(self.target);
+        }
+        if thing_of(&self.command) == Some(Thing::Cue) {
+            prm["cue"] = json!(self.cue);
+        }
+    }
+
+    /// The pickers, in the row the caller lays out: the command, then what it acts on and the
+    /// cue when the command takes them.
+    pub fn ui(&mut self, ui: &mut Ui, e: &Engine, labels: &AimLabels) {
+        use actcraft_engine::remote::{Thing, names, runnable, thing_of};
+        let label = ui.label(labels.runs);
+        let mut commands: Vec<(&'static str, &'static str)> = actcraft_engine::registry()
+            .iter()
+            .filter(|c| runnable(c.spec.id) || thing_of(c.spec.id).is_some())
+            .map(|c| (c.spec.id, tr(c.spec.label)))
+            .collect();
+        commands.sort_by(|a, b| a.1.cmp(b.1));
+        let current = commands.iter().find(|c| c.0 == self.command).map_or(tr("Choose a command"), |c| c.1);
+        egui::ComboBox::from_id_salt((labels.salt, "command"))
+            .width(260.0)
+            .selected_text(current)
+            .show_ui(ui, |ui| {
+                for (id, name) in &commands {
+                    if ui.selectable_label(self.command == *id, *name).clicked() && self.command != *id {
+                        self.command = (*id).to_owned();
+                        self.target.clear();
+                        self.cue = 0;
+                    }
+                }
+            })
+            .response
+            .labelled_by(label.id);
+        // What it acts on, for a command that acts on one preset, hit, cue list...
+        let Some(thing) = thing_of(&self.command) else { return };
+        let can_leave_out = runnable(&self.command);
+        let not_chosen = tr("Not chosen");
+        let label = ui.label(labels.acts_on);
+        let shown = if self.target.is_empty() {
+            if can_leave_out { not_chosen } else { tr("Choose") }
+        } else {
+            self.target.as_str()
+        };
+        let r = egui::ComboBox::from_id_salt((labels.salt, "target"))
+            .width(200.0)
+            .selected_text(shown)
+            .show_ui(ui, |ui| {
+                if can_leave_out {
+                    ui.selectable_value(&mut self.target, String::new(), not_chosen);
+                }
+                for name in names(e, thing) {
+                    if ui.selectable_label(self.target == name, &name).clicked() && self.target != name {
+                        self.target = name;
+                        self.cue = 0;
+                    }
+                }
+            })
+            .response
+            .labelled_by(label.id);
+        if can_leave_out {
+            r.on_hover_text(tr(
+                "Not chosen, it does what the command does by itself: the first cue list, or every sequence",
+            ));
+        }
+        if thing == Thing::Cue {
+            let cues: Vec<String> = e
+                .show
+                .cue_lists
+                .iter()
+                .find(|l| l.name == self.target)
+                .map(|l| l.cues.iter().enumerate().map(|(i, c)| format!("{} {}", i + 1, c.name)).collect())
+                .unwrap_or_default();
+            self.cue = self.cue.min(cues.len().saturating_sub(1));
+            let label = ui.label(labels.cue);
+            egui::ComboBox::from_id_salt((labels.salt, "cue"))
+                .width(160.0)
+                .selected_text(cues.get(self.cue).cloned().unwrap_or_default())
+                .show_ui(ui, |ui| {
+                    for (i, c) in cues.iter().enumerate() {
+                        ui.selectable_value(&mut self.cue, i, c);
+                    }
+                })
+                .response
+                .labelled_by(label.id);
+        }
+    }
+}
+
+/// A trigger's command in words, with what it acts on: "Recall a preset · Warm",
+/// "Go to a cue · Main · Cue 2".
+pub(crate) fn aim_words(command: &str, target: &str, cue: Option<usize>) -> String {
+    let label = actcraft_engine::registry().get(command).map_or(command, |c| c.spec.label);
+    let mut words = tr(label).to_owned();
+    if !target.is_empty() {
+        words = format!("{words} \u{b7} {target}");
+    }
+    if let Some(c) = cue {
+        words = format!("{words} \u{b7} {} {}", tr("Cue"), c + 1);
+    }
+    words
 }
 
 impl RemoteDraft {
@@ -493,15 +632,12 @@ impl ActCraftApp {
             format!("{} {}", tr("Connected:"), self.platform.gamepads.join(", "))
         };
         ui.label(RichText::new(connected).color(t.text_dim));
-        let label_of = |id: &str| {
-            actcraft_engine::registry().get(id).map_or_else(|| id.to_owned(), |c| tr(c.spec.label).to_owned())
-        };
         let mut run: Option<(&str, serde_json::Value)> = None;
         egui::Grid::new("gamepad-actions").num_columns(3).striped(true).show(ui, |ui| {
             for (i, a) in e.show.gamepad_actions.iter().enumerate() {
                 let button = button_text(&a.button);
                 ui.label(button);
-                ui.label(label_of(&a.command));
+                ui.label(aim_words(&a.command, &a.target, a.cue));
                 let r = ui.button(tr("Remove"));
                 let name = format!("{} ({button})", tr("Remove"));
                 r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &name));
@@ -511,12 +647,6 @@ impl ActCraftApp {
                 ui.end_row();
             }
         });
-        let mut commands: Vec<(&'static str, String)> = actcraft_engine::registry()
-            .iter()
-            .filter(|c| actcraft_engine::remote::runnable(c.spec.id))
-            .map(|c| (c.spec.id, tr(c.spec.label).to_owned()))
-            .collect();
-        commands.sort_by(|a, b| a.1.cmp(&b.1));
         let learning = self.gamepad_learning;
         let d = &mut self.gamepad_draft;
         let mut learn = false;
@@ -537,19 +667,18 @@ impl ActCraftApp {
                 .selectable_label(learning, words)
                 .on_hover_text(tr("The next button pressed on a controller is chosen"))
                 .clicked();
-            let label = ui.label(tr("The button runs"));
-            let shown = if d.1.is_empty() { tr("Choose a command").to_owned() } else { label_of(&d.1) };
-            egui::ComboBox::from_id_salt("gamepad-command")
-                .selected_text(shown)
-                .show_ui(ui, |ui| {
-                    for (id, name) in &commands {
-                        ui.selectable_value(&mut d.1, (*id).to_owned(), name);
-                    }
-                })
-                .response
-                .labelled_by(label.id);
-            if ui.add_enabled(!d.0.is_empty() && !d.1.is_empty(), egui::Button::new(tr("Add button"))).clicked() {
-                run = Some(("gamepad.add", serde_json::json!({"button": d.0, "command": d.1})));
+            // Its own labels: the MIDI remote actions further down this page pick theirs too.
+            let labels = AimLabels {
+                salt: "gamepad",
+                runs: tr("The button runs"),
+                acts_on: tr("The button acts on"),
+                cue: tr("The button's cue"),
+            };
+            d.1.ui(ui, e, &labels);
+            if ui.add_enabled(!d.0.is_empty() && d.1.ready(e), egui::Button::new(tr("Add button"))).clicked() {
+                let mut prm = serde_json::json!({"button": d.0});
+                d.1.put_into(&mut prm);
+                run = Some(("gamepad.add", prm));
             }
         });
         if learn {
@@ -789,15 +918,7 @@ impl ActCraftApp {
         egui::Grid::new("remote-actions").num_columns(3).striped(true).show(ui, |ui| {
             for (i, a) in actions.iter().enumerate() {
                 ui.label(trigger_text(&a.trigger));
-                let label = actcraft_engine::registry().get(&a.command).map_or(a.command.as_str(), |c| c.spec.label);
-                let mut words = tr(label).to_owned();
-                if !a.target.is_empty() {
-                    words = format!("{words} \u{b7} {}", a.target);
-                }
-                if let Some(c) = a.cue {
-                    words = format!("{words} \u{b7} {} {}", tr("Cue"), c + 1);
-                }
-                ui.label(words);
+                ui.label(aim_words(&a.command, &a.target, a.cue));
                 let r = ui.button(tr("Remove"));
                 // Named by its trigger, so the buttons of a long list differ for a screen reader.
                 let name = format!("{} ({})", tr("Remove"), trigger_text(&a.trigger));
@@ -845,104 +966,15 @@ impl ActCraftApp {
             .labelled_by(label.id)
             .on_hover_text(tr("0 answers on every channel"));
         });
-        use actcraft_engine::remote::{Thing, names, runnable, thing_of};
-        ui.horizontal_wrapped(|ui| {
-            let label = ui.label(tr("Runs"));
-            let mut commands: Vec<(&'static str, &'static str)> = actcraft_engine::registry()
-                .iter()
-                .filter(|c| runnable(c.spec.id) || thing_of(c.spec.id).is_some())
-                .map(|c| (c.spec.id, tr(c.spec.label)))
-                .collect();
-            commands.sort_by(|a, b| a.1.cmp(b.1));
-            let current = commands.iter().find(|c| c.0 == d.command).map_or(tr("Choose a command"), |c| c.1);
-            egui::ComboBox::from_id_salt("remote-command")
-                .width(260.0)
-                .selected_text(current)
-                .show_ui(ui, |ui| {
-                    for (id, name) in &commands {
-                        if ui.selectable_label(d.command == *id, *name).clicked() && d.command != *id {
-                            d.command = (*id).to_owned();
-                            d.target.clear();
-                            d.cue = 0;
-                        }
-                    }
-                })
-                .response
-                .labelled_by(label.id);
-            // What it acts on, for a command that acts on one preset, hit, cue list...
-            let Some(thing) = thing_of(&d.command) else { return };
-            let can_leave_out = runnable(&d.command);
-            let not_chosen = tr("Not chosen");
-            let label = ui.label(tr("Acts on"));
-            let shown = if d.target.is_empty() {
-                if can_leave_out { not_chosen } else { tr("Choose") }
-            } else {
-                d.target.as_str()
-            };
-            let r = egui::ComboBox::from_id_salt("remote-target")
-                .width(200.0)
-                .selected_text(shown)
-                .show_ui(ui, |ui| {
-                    if can_leave_out {
-                        ui.selectable_value(&mut d.target, String::new(), not_chosen);
-                    }
-                    for name in names(e, thing) {
-                        if ui.selectable_label(d.target == name, &name).clicked() && d.target != name {
-                            d.target = name;
-                            d.cue = 0;
-                        }
-                    }
-                })
-                .response
-                .labelled_by(label.id);
-            if can_leave_out {
-                r.on_hover_text(tr(
-                    "Not chosen, it does what the command does by itself: the first cue list, or every sequence",
-                ));
-            }
-            if thing == Thing::Cue {
-                let cues: Vec<String> = e
-                    .show
-                    .cue_lists
-                    .iter()
-                    .find(|l| l.name == d.target)
-                    .map(|l| l.cues.iter().enumerate().map(|(i, c)| format!("{} {}", i + 1, c.name)).collect())
-                    .unwrap_or_default();
-                d.cue = d.cue.min(cues.len().saturating_sub(1));
-                let label = ui.label(tr("Cue"));
-                egui::ComboBox::from_id_salt("remote-cue")
-                    .width(160.0)
-                    .selected_text(cues.get(d.cue).cloned().unwrap_or_default())
-                    .show_ui(ui, |ui| {
-                        for (i, c) in cues.iter().enumerate() {
-                            ui.selectable_value(&mut d.cue, i, c);
-                        }
-                    })
-                    .response
-                    .labelled_by(label.id);
-            }
-        });
-        let d = &self.remote_draft;
-        let ready = !d.command.is_empty()
-            && match thing_of(&d.command) {
-                None => true,
-                Some(Thing::Cue) => {
-                    e.show.cue_lists.iter().find(|l| l.name == d.target).is_some_and(|l| d.cue < l.cues.len())
-                }
-                Some(_) => !d.target.is_empty() || runnable(&d.command),
-            };
-        if ui.add_enabled(ready, egui::Button::new(tr("Add remote action"))).clicked() {
+        let labels = AimLabels { salt: "remote", runs: tr("Runs"), acts_on: tr("Acts on"), cue: tr("Cue") };
+        ui.horizontal_wrapped(|ui| self.remote_draft.aim.ui(ui, e, &labels));
+        if ui.add_enabled(self.remote_draft.aim.ready(e), egui::Button::new(tr("Add remote action"))).clicked() {
             let d = &self.remote_draft;
-            let mut prm = json!({"kind": kind_id(d.kind), "number": d.number, "command": d.command});
+            let mut prm = json!({"kind": kind_id(d.kind), "number": d.number});
             if d.channel > 0 {
                 prm["channel"] = json!(d.channel);
             }
-            if !d.target.is_empty() {
-                prm["target"] = json!(d.target);
-            }
-            if thing_of(&d.command) == Some(Thing::Cue) {
-                prm["cue"] = json!(d.cue);
-            }
+            d.aim.put_into(&mut prm);
             self.remote_draft.learning = false;
             self.run(e, "remote.add", prm);
         }

@@ -1249,8 +1249,14 @@ impl DmxProtocol {
 pub struct GamepadAction {
     /// One of [`GamepadAction::BUTTONS`].
     pub button: String,
-    /// A command that needs nothing more.
+    /// A command that needs nothing more, or one that acts on the thing named by `target`.
     pub command: String,
+    /// As in [`RemoteAction::target`]: the preset, hit, cue list, sequence or macro, by name.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub target: String,
+    /// For `cue.jump`: the cue's place in the cue list named by `target`, from 0.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub cue: Option<usize>,
     #[serde(flatten)]
     pub extra: Map<String, Value>,
 }
@@ -1304,8 +1310,14 @@ pub struct DmxTrigger {
     pub universe: u16,
     /// From 1.
     pub channel: u16,
-    /// A command that needs nothing more.
+    /// A command that needs nothing more, or one that acts on the thing named by `target`.
     pub command: String,
+    /// As in [`RemoteAction::target`]: the preset, hit, cue list, sequence or macro, by name.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub target: String,
+    /// For `cue.jump`: the cue's place in the cue list named by `target`, from 0.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub cue: Option<usize>,
     #[serde(flatten)]
     pub extra: Map<String, Value>,
 }

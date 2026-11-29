@@ -466,6 +466,84 @@ fn a_controller_button_is_learned_and_set_to_run_a_command() {
     assert!(h.query_by_role_and_label(Role::Button, "Remove (Start)").is_some(), "listed, named by its button");
 }
 
+/// A controller button fires a hit chosen by name, picked as for a MIDI remote action but under
+/// its own labels, so the two pickers on Settings > MIDI keep apart.
+#[test]
+fn a_controller_button_is_aimed_at_a_hit() {
+    let (mut h, engine) = window(|e| {
+        let _ = e.run("fixture.add", &json!({"kind": "dimmer", "universe": 1}));
+        let _ = e.run("preset.store", &json!({"name": "Fog on"}));
+        let _ = e.run("hit.set", &json!({"name": "Fog", "preset": 0, "seconds": 0.5}));
+    });
+    h.state_mut().open_settings_at("midi");
+    frames(&mut h, 3);
+    h.state_mut().gamepad_learned("south");
+    frames(&mut h, 2);
+    h.get_by_role_and_label(Role::ComboBox, "The button runs").click_accesskit();
+    frames(&mut h, 2);
+    h.get_by_label("Fire a hit").click_accesskit();
+    frames(&mut h, 2);
+    let add_is_off = |h: &Harness<'static, ActCraftApp>| {
+        use egui_kittest::kittest::NodeT;
+        h.get_by_role_and_label(Role::Button, "Add button").accesskit_node().is_disabled()
+    };
+    assert!(add_is_off(&h), "the hit is chosen first");
+    assert!(
+        h.query_by_role_and_label(Role::ComboBox, "Acts on").is_none(),
+        "the remote action's picker shows none yet"
+    );
+    h.get_by_role_and_label(Role::ComboBox, "The button acts on").click_accesskit();
+    frames(&mut h, 2);
+    h.get_by_label("Fog").click_accesskit();
+    frames(&mut h, 2);
+    assert!(!add_is_off(&h));
+    h.get_by_role_and_label(Role::Button, "Add button").click_accesskit();
+    frames(&mut h, 3);
+    let got = with(&engine, |e| {
+        e.show.gamepad_actions.first().map(|a| (a.button.clone(), a.command.clone(), a.target.clone()))
+    });
+    assert_eq!(got, Some(("south".to_owned(), "hit.fire".to_owned(), "Fog".to_owned())));
+    assert!(h.query_by_label("Fire a hit \u{b7} Fog").is_some(), "the list says what it acts on");
+    assert_eq!(with(&engine, |e| e.gamepad_in("south")), 1);
+}
+
+/// A desk's channel goes to a chosen cue of a cue list.
+#[test]
+fn a_dmx_trigger_is_aimed_at_a_cue() {
+    let (mut h, engine) = window(|e| {
+        let _ = e.run("fixture.add", &json!({"kind": "dimmer", "universe": 1}));
+        let _ = e.run("preset.store", &json!({"name": "Warm"}));
+        let _ = e.run("cue_list.add", &json!({"name": "Main"}));
+        let _ = e.run("cue.add", &json!({"list": 0, "preset": 0, "name": "Intro"}));
+        let _ = e.run("cue.add", &json!({"list": 0, "preset": 0, "name": "Chorus"}));
+    });
+    h.state_mut().open_settings_at("lighting");
+    frames(&mut h, 3);
+    h.get_by_role_and_label(Role::SpinButton, "Desk channel").set_value_accesskit(5.0);
+    h.get_by_role_and_label(Role::ComboBox, "Runs").click_accesskit();
+    frames(&mut h, 2);
+    h.get_by_label("Go to a cue").click_accesskit();
+    frames(&mut h, 2);
+    h.get_by_role_and_label(Role::ComboBox, "Acts on").click_accesskit();
+    frames(&mut h, 2);
+    h.get_by_label("Main").click_accesskit();
+    frames(&mut h, 2);
+    h.get_by_role_and_label(Role::ComboBox, "Cue").click_accesskit();
+    frames(&mut h, 2);
+    h.get_by_label("2 Chorus").click_accesskit();
+    frames(&mut h, 2);
+    h.get_by_role_and_label(Role::Button, "Add trigger").click_accesskit();
+    frames(&mut h, 3);
+    let got =
+        with(&engine, |e| e.show.dmx_triggers.first().map(|t| (t.channel, t.command.clone(), t.target.clone(), t.cue)));
+    assert_eq!(got, Some((5, "cue.jump".to_owned(), "Main".to_owned(), Some(1))));
+    assert!(h.query_by_label("Go to a cue \u{b7} Main \u{b7} Cue 2").is_some());
+    let mut levels = [0u8; 5];
+    levels[4] = 255;
+    assert_eq!(with(&engine, |e| e.dmx_in(0, &levels)), 1);
+    assert_eq!(with(&engine, |e| e.cue_position(0)), Some(1));
+}
+
 #[test]
 fn a_cue_that_goes_on_by_itself_is_added_from_the_presets_window() {
     let (mut h, engine) = window(|e| {

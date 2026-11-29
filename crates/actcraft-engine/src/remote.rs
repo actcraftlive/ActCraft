@@ -118,13 +118,62 @@ fn params_for(e: &Engine, command: &str, target: &str, cue: Option<usize>) -> Op
     })
 }
 
-/// What an action runs now, its command and params; `None` when it can't (its thing is gone,
-/// or its command needs one).
-fn what_runs(e: &Engine, a: &RemoteAction) -> Option<(String, Value)> {
-    if a.target.is_empty() {
-        return runnable(&a.command).then(|| (a.command.clone(), Value::Null));
+/// The params a trigger's command runs with now (`Null` for one without a target); `None` when
+/// it can't run (its thing is gone, or its command needs one). Shared by remote actions,
+/// controller buttons and DMX triggers.
+pub fn aimed_params(e: &Engine, command: &str, target: &str, cue: Option<usize>) -> Option<Value> {
+    if target.is_empty() {
+        return runnable(command).then_some(Value::Null);
     }
-    params_for(e, &a.command, &a.target, a.cue).map(|prm| (a.command.clone(), prm))
+    params_for(e, command, target, cue)
+}
+
+/// What an action runs now, its command and params; `None` when it can't.
+fn what_runs(e: &Engine, a: &RemoteAction) -> Option<(String, Value)> {
+    aimed_params(e, &a.command, &a.target, a.cue).map(|prm| (a.command.clone(), prm))
+}
+
+/// A trigger's command as read from params and checked against the show: the command, the
+/// name of what it acts on (empty for none) and, for `cue.jump`, the cue's place.
+pub struct Aim {
+    pub command: String,
+    pub target: String,
+    pub cue: Option<usize>,
+}
+
+/// Reads `command`, `target?` and `cue?` for a remote action, a controller button or a DMX
+/// trigger. `needs_more` is the error for a command that needs params and names no target.
+pub fn aim_param(e: &Engine, prm: &Value, needs_more: &'static str) -> Result<Aim, CommandError> {
+    let command = p::str_max(prm, "command", 64)?;
+    let target = p::opt_str_max(prm, "target", 64)?.map(str::trim).filter(|t| !t.is_empty());
+    let cue = p::opt_i64_in(prm, "cue", 0, 9_999)?.and_then(|c| usize::try_from(c).ok());
+    match (thing_of(command), target) {
+        (Some(_), Some(t)) => {
+            if params_for(e, command, t, cue).is_none() {
+                return Err(invalid("the show has no such preset, hit, cue list, cue, sequence or macro"));
+            }
+        }
+        (None, Some(_)) => {
+            return Err(invalid("that command does not act on a preset, hit, cue list, sequence or macro"));
+        }
+        _ => {
+            if !runnable(command) {
+                return Err(invalid(needs_more));
+            }
+        }
+    }
+    let cue = if thing_of(command) == Some(Thing::Cue) { cue } else { None };
+    Ok(Aim { command: command.to_owned(), target: target.unwrap_or_default().to_owned(), cue })
+}
+
+/// Adds `target` and `cue` to a listed trigger when it has them.
+pub fn aim_json(v: &mut Value, target: &str, cue: Option<usize>) {
+    if !target.is_empty() {
+        v["target"] = json!(target);
+    }
+    if let Some(cue) = cue {
+        v["cue"] = json!(cue);
+    }
 }
 
 impl Engine {
@@ -180,12 +229,7 @@ fn action_json(a: &RemoteAction) -> Value {
         "number": a.trigger.number,
         "command": a.command,
     });
-    if !a.target.is_empty() {
-        v["target"] = json!(a.target);
-    }
-    if let Some(cue) = a.cue {
-        v["cue"] = json!(cue);
-    }
+    aim_json(&mut v, &a.target, a.cue);
     v
 }
 
@@ -194,35 +238,15 @@ fn action_json(a: &RemoteAction) -> Value {
 /// (for `cue.jump`, on the cue at place `cue` of that list).
 pub fn remote_add(e: &mut Engine, prm: &Value) -> CommandResult {
     let trigger = trigger_param(prm)?;
-    let command = p::str_max(prm, "command", 64)?;
-    let target = p::opt_str_max(prm, "target", 64)?.map(str::trim).filter(|t| !t.is_empty());
-    let cue = p::opt_i64_in(prm, "cue", 0, 9_999)?.and_then(|c| usize::try_from(c).ok());
-    match (thing_of(command), target) {
-        (Some(_), Some(t)) => {
-            if params_for(e, command, t, cue).is_none() {
-                return Err(invalid("the show has no such preset, hit, cue list, cue, sequence or macro"));
-            }
-        }
-        (None, Some(_)) => {
-            return Err(invalid("that command does not act on a preset, hit, cue list, sequence or macro"));
-        }
-        _ => {
-            if !runnable(command) {
-                return Err(invalid(
-                    "a remote action runs a command that needs nothing more, or names what it acts on",
-                ));
-            }
-        }
-    }
-    let cue = if thing_of(command) == Some(Thing::Cue) { cue } else { None };
+    let aim = aim_param(e, prm, "a remote action runs a command that needs nothing more, or names what it acts on")?;
     if e.show.remote.len() >= MAX_REMOTE_ACTIONS {
         return Err(failed("a show holds at most 256 remote actions"));
     }
     e.show.remote.push(RemoteAction {
         trigger,
-        command: command.to_owned(),
-        target: target.unwrap_or_default().to_owned(),
-        cue,
+        command: aim.command,
+        target: aim.target,
+        cue: aim.cue,
         ..RemoteAction::default()
     });
     e.mark_changed();

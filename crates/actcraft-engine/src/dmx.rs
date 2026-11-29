@@ -256,20 +256,16 @@ impl Engine {
         let up = |levels: &[u8; CHANNELS], channel: u16| {
             levels.get(usize::from(channel).saturating_sub(1)).is_some_and(|v| *v >= HALF)
         };
-        let due: Vec<String> = self
+        let due: Vec<(String, Value)> = self
             .show
             .dmx_triggers
             .iter()
             .filter(|t| t.universe == port_address && up(&u, t.channel) && !up(&before, t.channel))
-            .map(|t| t.command.clone())
+            .filter_map(|t| {
+                crate::remote::aimed_params(self, &t.command, &t.target, t.cue).map(|p| (t.command.clone(), p))
+            })
             .collect();
-        let mut ran = 0;
-        for command in due {
-            if crate::remote::runnable(&command) && self.run(&command, &Value::Null).is_ok() {
-                ran += 1;
-            }
-        }
-        ran
+        due.iter().filter(|(command, prm)| self.run(command, prm).is_ok()).count()
     }
 
     /// Whether fades and effects are held.
@@ -316,22 +312,23 @@ pub fn lighting_blind(e: &mut Engine, prm: &Value) -> CommandResult {
 /// A DMX channel counts as up from this level (half way).
 const HALF: u8 = 128;
 
-/// `dmx.trigger_add {universe, channel, command}`: a channel heard on an Art-Net port address
-/// runs a command when it goes up past half.
+/// `dmx.trigger_add {universe, channel, command, target?, cue?}`: a channel heard on an Art-Net
+/// port address runs a command when it goes up past half; one that acts on a preset, hit, cue
+/// list, sequence or macro runs on the one named `target`, as a remote action does.
 pub fn dmx_trigger_add(e: &mut Engine, prm: &Value) -> CommandResult {
     let universe = p::i64_in(prm, "universe", 0, i64::from(DmxOutput::ARTNET_MAX))?;
     let channel = p::i64_in(prm, "channel", 1, CHANNELS as i64)?;
-    let command = p::str_max(prm, "command", 64)?.to_owned();
-    if !crate::remote::runnable(&command) {
-        return Err(invalid("a trigger runs a command that needs nothing more"));
-    }
+    let aim =
+        crate::remote::aim_param(e, prm, "a trigger runs a command that needs nothing more, or names what it acts on")?;
     if e.show.dmx_triggers.len() >= actcraft_show::limits::MAX_DMX_TRIGGERS {
         return Err(failed("a show holds at most 256 DMX triggers"));
     }
     e.show.dmx_triggers.push(DmxTrigger {
         universe: u16::try_from(universe).unwrap_or(0),
         channel: u16::try_from(channel).unwrap_or(1),
-        command,
+        command: aim.command,
+        target: aim.target,
+        cue: aim.cue,
         ..DmxTrigger::default()
     });
     e.mark_changed();
@@ -352,7 +349,11 @@ pub fn dmx_trigger_list(e: &mut Engine, _prm: &Value) -> CommandResult {
         e.show
             .dmx_triggers
             .iter()
-            .map(|t| json!({"universe": t.universe, "channel": t.channel, "command": t.command}))
+            .map(|t| {
+                let mut v = json!({"universe": t.universe, "channel": t.channel, "command": t.command});
+                crate::remote::aim_json(&mut v, &t.target, t.cue);
+                v
+            })
             .collect(),
     ))
 }
@@ -537,6 +538,27 @@ mod tests {
         assert_eq!(back, e.show.dmx_triggers);
         assert!(e.run("dmx.trigger_remove", &json!({"trigger": 0})).is_ok());
         assert_eq!(e.dmx_in(2, &level(0)) + e.dmx_in(2, &level(255)), 0, "gone");
+    }
+
+    /// A desk's button can fire a hit or recall a preset by name, as a MIDI remote action can.
+    #[test]
+    fn a_channel_from_a_desk_fires_the_hit_it_names() {
+        let mut e = Engine::new(Box::new(crate::MemoryServices::default()));
+        let _ = e.run("fixture.add", &json!({"kind": "dimmer", "universe": 1, "address": 1}));
+        let _ = e.run("fixture.set", &json!({"fixture": 0, "values": {"intensity": 1.0}}));
+        let _ = e.run("preset.store", &json!({"name": "Fog on", "fixture": 0}));
+        let _ = e.run("fixture.set", &json!({"fixture": 0, "values": {"intensity": 0.0}}));
+        let _ = e.run("hit.set", &json!({"name": "Fog", "preset": 0, "seconds": 0.5}));
+        let add = |e: &mut Engine, prm: Value| e.run("dmx.trigger_add", &prm);
+        assert!(add(&mut e, json!({"universe": 0, "channel": 1, "command": "hit.fire", "target": "Fog"})).is_ok());
+        assert!(add(&mut e, json!({"universe": 0, "channel": 2, "command": "hit.fire"})).is_err(), "names no hit");
+        assert!(add(&mut e, json!({"universe": 0, "channel": 2, "command": "hit.fire", "target": "Smoke"})).is_err());
+        assert_eq!(e.dmx_in(0, &[255]), 1);
+        assert_eq!(e.dmx.universe(1).and_then(|u| u.first().copied()), Some(255), "the hit is on");
+        let list = e.run("dmx.trigger_list", &Value::Null).ok().unwrap_or_default();
+        assert_eq!(list, json!([{"universe": 0, "channel": 1, "command": "hit.fire", "target": "Fog"}]));
+        let back = actcraft_show::Show::from_bytes(&e.show.to_bytes()).map(|s| s.dmx_triggers).unwrap_or_default();
+        assert_eq!(back, e.show.dmx_triggers);
     }
 
     #[test]
