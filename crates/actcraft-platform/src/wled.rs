@@ -38,6 +38,8 @@ pub struct WledDevice {
     pub version: String,
     pub leds: u32,
     pub segments: Vec<WledSegment>,
+    /// The presets saved on it: number (1-250) and name, by number.
+    pub presets: Vec<(u16, String)>,
 }
 
 /// Looks for WLED devices on the local network for `wait`; their addresses.
@@ -93,7 +95,39 @@ pub fn read(addr: SocketAddr, ip: Ipv4Addr) -> Result<WledDevice, String> {
         version: text(&info, "ver", 32),
         leds: count(info.get("leds").and_then(|l| l.get("count"))),
         segments,
+        // Presets are a nice-to-have: a device that can't list them is still listed.
+        presets: presets(addr).unwrap_or_default(),
     })
+}
+
+/// The presets saved on the device at `addr` (`/presets.json`): number and name, by number.
+/// Presets without a name are called by their number.
+pub fn presets(addr: SocketAddr) -> Result<Vec<(u16, String)>, String> {
+    let all: Value = serde_json::from_str(&local_net::request(addr, "GET", "/presets.json", None)?)
+        .map_err(|_| "the device's presets are not WLED's".to_owned())?;
+    let map = all.as_object().ok_or("the device's presets are not WLED's")?;
+    let mut out: Vec<(u16, String)> = map
+        .iter()
+        .filter_map(|(id, p)| {
+            let id = id.parse::<u16>().ok().filter(|n| (1..=250).contains(n))?;
+            // Number 0 and empty slots hold nothing.
+            p.as_object().filter(|o| !o.is_empty())?;
+            let name = text(p, "n", 64);
+            Some((id, if name.is_empty() { id.to_string() } else { name }))
+        })
+        .collect();
+    out.sort_by_key(|(id, _)| *id);
+    Ok(out)
+}
+
+/// Asks the device at `addr` to show its preset `preset` (1-250) now.
+pub fn recall(addr: SocketAddr, preset: u16) -> Result<(), String> {
+    let answer = local_net::request(addr, "POST", "/json/state", Some(&serde_json::json!({"ps": preset})))?;
+    let answer: Value = serde_json::from_str(&answer).map_err(|_| "the device's answer is not WLED's".to_owned())?;
+    match answer.get("success").and_then(Value::as_bool) {
+        Some(false) => Err("the device did not take the preset".to_owned()),
+        _ => Ok(()),
+    }
 }
 
 /// Finds WLED devices for `wait` and reads each, along with any `extra` addresses typed in
@@ -245,6 +279,7 @@ mod tests {
         let Some((addr, device)) = fake_device(vec![
             r#"{"ver":"0.14.4","name":"Stage left","leds":{"count":120,"fps":42},"mac":"aabbccddeeff"}"#,
             r#"{"on":true,"bri":128,"seg":[{"id":0,"start":0,"stop":60,"n":"Front"},{"id":1,"start":60,"stop":120},{"id":2,"start":0,"stop":0}]}"#,
+            r#"{"0":{},"2":{"n":"Party Hard","on":true},"7":{"on":false},"9":{},"300":{"n":"x"},"abc":{"n":"y"}}"#,
         ]) else {
             return;
         };
@@ -252,6 +287,7 @@ mod tests {
         let seen = device.join().unwrap_or_default();
         assert!(seen[0].starts_with("GET /json/info HTTP/1.1"), "{seen:?}");
         assert!(seen[1].starts_with("GET /json/state HTTP/1.1"));
+        assert!(seen[2].starts_with("GET /presets.json HTTP/1.1"));
         assert_eq!(
             got,
             Ok(WledDevice {
@@ -263,8 +299,19 @@ mod tests {
                     WledSegment { id: 0, name: "Front".to_owned(), start: 0, stop: 60 },
                     WledSegment { id: 1, name: String::new(), start: 60, stop: 120 },
                 ],
+                presets: vec![(2, "Party Hard".to_owned()), (7, "7".to_owned())],
             })
         );
+    }
+
+    #[test]
+    fn a_preset_is_recalled_by_its_number() {
+        let Some((addr, device)) = fake_device(vec![r#"{"success":true}"#, r#"{"success":false}"#]) else { return };
+        assert_eq!(recall(addr, 2), Ok(()));
+        assert!(recall(addr, 3).is_err());
+        let seen = device.join().unwrap_or_default();
+        assert!(seen[0].starts_with("POST /json/state HTTP/1.1"), "{seen:?}");
+        assert!(seen[0].ends_with(r#"{"ps":2}"#));
     }
 
     #[test]

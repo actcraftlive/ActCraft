@@ -677,6 +677,7 @@ fn wled_devices_are_found_and_listed_in_settings() {
         name: "Stage left".to_owned(),
         version: "0.14.4".to_owned(),
         leds: 120,
+        presets: Vec::new(),
         segments: vec![
             crate::WledPart { words: "Front (LEDs 1-60)".to_owned(), start: 0, count: 60 },
             crate::WledPart { words: "Segment 1 (LEDs 61-120)".to_owned(), start: 60, count: 60 },
@@ -706,6 +707,45 @@ fn a_fixture_gets_a_hue_light_to_follow_it() {
     assert_eq!(with(&engine, |e| e.show.fixtures[0].hue.clone()), "1");
 }
 
+/// A device's own preset is added to the show by picking it, then tried and recalled by a pad.
+#[test]
+fn a_wled_preset_is_added_to_the_show_and_recalled() {
+    let (mut h, engine) = window(|_| {});
+    h.state_mut().open_settings_at("lighting");
+    h.state_mut().platform.wled_devices = Some(Ok(vec![crate::WledDevice {
+        address: "10.0.0.7".to_owned(),
+        name: "Stage left".to_owned(),
+        version: "0.14.4".to_owned(),
+        leds: 60,
+        segments: Vec::new(),
+        presets: vec![(2, "Party".to_owned()), (5, "Calm".to_owned())],
+    }]));
+    frames(&mut h, 3);
+    let add_is_off = |h: &Harness<'static, ActCraftApp>| {
+        use egui_kittest::kittest::NodeT;
+        h.get_by_role_and_label(Role::Button, "Add to the show (Stage left)").accesskit_node().is_disabled()
+    };
+    assert!(add_is_off(&h), "a preset is picked first");
+    h.get_by_role_and_label(Role::ComboBox, "Its presets (Stage left)").click_accesskit();
+    frames(&mut h, 2);
+    h.get_by_label("Calm").click_accesskit();
+    frames(&mut h, 2);
+    assert!(!add_is_off(&h));
+    h.get_by_role_and_label(Role::Button, "Add to the show (Stage left)").click_accesskit();
+    frames(&mut h, 3);
+    let got = with(&engine, |e| {
+        e.show.wled_presets.iter().map(|w| (w.name.clone(), w.address.clone(), w.preset)).collect::<Vec<_>>()
+    });
+    assert_eq!(got, vec![("Stage left: Calm".to_owned(), "10.0.0.7".to_owned(), 5)]);
+    assert!(h.query_by_label("Stage left: Calm \u{b7} 10.0.0.7 #5").is_some(), "listed in the show");
+    h.get_by_role_and_label(Role::Button, "Recall (Stage left: Calm)").click_accesskit();
+    frames(&mut h, 2);
+    assert_eq!(with(&engine, |e| e.take_wled_recalls()), vec![("10.0.0.7".to_owned(), 5)], "for the host to send");
+    h.get_by_role_and_label(Role::Button, "Remove (Stage left: Calm)").click_accesskit();
+    frames(&mut h, 3);
+    assert!(with(&engine, |e| e.show.wled_presets.is_empty()));
+}
+
 #[test]
 fn a_fixture_gets_wled_leds_to_follow_it() {
     let (mut h, engine) = window(|e| {
@@ -719,6 +759,7 @@ fn a_fixture_gets_wled_leds_to_follow_it() {
         name: "Stage left".to_owned(),
         version: "0.14.4".to_owned(),
         leds: 120,
+        presets: Vec::new(),
         segments: vec![
             crate::WledPart { words: "Front (LEDs 1-60)".to_owned(), start: 0, count: 60 },
             crate::WledPart { words: "Segment 1 (LEDs 61-120)".to_owned(), start: 60, count: 60 },

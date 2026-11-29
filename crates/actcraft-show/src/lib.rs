@@ -96,6 +96,7 @@ pub mod limits {
     pub const MAX_SEQUENCE_STEPS: usize = 256;
     /// Hits in a show.
     pub const MAX_HITS: usize = 256;
+    pub const MAX_WLED_PRESETS: usize = 256;
     /// More attributes in one effect.
     pub const MAX_EFFECT_PARTS: usize = 8;
     /// Marks on one song's PDF.
@@ -221,6 +222,10 @@ pub struct Show {
     /// Hits: a preset put on for a moment (a burst of fog, a flash), outside the cue lists.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub hits: Vec<Hit>,
+    /// Presets saved on WLED devices that the show recalls by name (from pads, remote actions,
+    /// controller buttons, DMX triggers).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub wled_presets: Vec<WledPreset>,
     #[serde(default)]
     pub mixer: MixerSettings,
     #[serde(default)]
@@ -262,6 +267,7 @@ impl Default for Show {
             effects: Vec::new(),
             sequences: Vec::new(),
             hits: Vec::new(),
+            wled_presets: Vec::new(),
             mixer: MixerSettings::default(),
             transitions: TransitionSettings::default(),
             history: Vec::new(),
@@ -1011,6 +1017,18 @@ pub struct Hit {
     pub preset: String,
     /// How long it stays on.
     pub seconds: f64,
+    #[serde(flatten)]
+    pub extra: Map<String, Value>,
+}
+
+/// A preset saved on a WLED device (its own effect, colours and brightness), under a name of the
+/// show's: the device's address and the preset's number there (1-250).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct WledPreset {
+    pub name: String,
+    pub address: String,
+    pub preset: u16,
     #[serde(flatten)]
     pub extra: Map<String, Value>,
 }

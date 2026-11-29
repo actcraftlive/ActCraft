@@ -117,6 +117,7 @@ mod tests {
             include_str!("../../actcraft-engine/src/setlist.rs"),
             include_str!("../../actcraft-engine/src/sequences.rs"),
             include_str!("../../actcraft-engine/src/hits.rs"),
+            include_str!("../../actcraft-engine/src/wled.rs"),
             include_str!("../../actcraft-engine/src/midi_file.rs"),
             include_str!("../../actcraft-engine/src/midi_sync.rs"),
             include_str!("../../actcraft-engine/src/remote.rs"),

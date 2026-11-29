@@ -1227,6 +1227,20 @@
 	WLED: {error}	WLED: {error}
 	`address` must be a WLED device's address, like 192.168.1.50	`address` muss die Adresse eines WLED-Geräts sein, etwa 192.168.1.50
 	WLED takes LEDs up to number 65536	WLED nimmt LEDs bis Nummer 65536
+	Add a WLED preset	WLED-Preset hinzufügen
+	Add to the show	Zur Show hinzufügen
+	Choose a preset	Preset wählen
+	Its presets	Seine Presets
+	List WLED presets	WLED-Presets auflisten
+	Pads, remote actions, controller buttons and DMX triggers can then recall it	Pads, Fernaktionen, Controller-Tasten und DMX-Auslöser können es dann abrufen
+	Recall	Abrufen
+	Recall a WLED preset	WLED-Preset abrufen
+	Remove a WLED preset	WLED-Preset entfernen
+	WLED presets in this show	WLED-Presets in dieser Show
+	a WLED preset needs a name	ein WLED-Preset braucht einen Namen
+	a show holds at most 256 WLED presets	eine Show hat höchstens 256 WLED-Presets
+	no such WLED preset	kein solches WLED-Preset
+	the show already has a WLED preset of that name	die Show hat schon ein WLED-Preset dieses Namens
 	Hue light	Hue-Lampe
 	Let a Hue light follow a fixture	Eine Hue-Lampe einem Gerät folgen lassen
 	`light` must be a Hue light's id, like 3	`light` muss die ID einer Hue-Lampe sein, etwa 3

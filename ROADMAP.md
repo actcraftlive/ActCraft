@@ -20,7 +20,7 @@ Legend: ✅ done · 🔶 partly done · ⬜ not started
 | M10 | Band sheets: sheets per musician, a browser view for musicians, MIDI to notes, setlist PDF | ✅ sheets per musician, setlist PDF, MIDI to notes, sheets in the browser |
 | M11 | Light sequences: animations for moving heads, steps on the click, started by cues | 🔶 sequences done; more from the owner's list to come |
 | M12 | Help: a manual with how-tos and screenshots in the program, in every language, opened from the settings it explains | ✅ done |
-| M13 | WLED: LED strips on the network found, following fixtures, their own presets from cues and pads | 🔶 devices found and listed, strips follow fixtures; their own presets to do |
+| M13 | WLED: LED strips on the network found, following fixtures, their own presets from cues and pads | 🔶 devices found, strips follow fixtures, their own presets from pads and remote actions; from cues to do |
 
 ## Next up
 
@@ -65,7 +65,8 @@ Asked for by the owner on 2026-11-29 ("maybe WLED control too"; details under M1
 
 16. ✅ M13: WLED devices found on the network and listed
 17. ✅ M13: a WLED strip follows a fixture's colour and brightness
-18. ⬜ M13: WLED's own presets from cues, pads and remote actions
+18. ✅ M13: WLED's own presets from pads, remote actions, controller buttons and DMX triggers
+19. ⬜ M13: WLED presets from cues and the song's lighting lane
 
 ## Quality and open questions
 
@@ -431,8 +432,11 @@ request per step, in this order:
    the device goes back to what it did by itself after a few seconds. No settings on the device
    are changed (a strip set up for E1.31 or Art-Net already works as a fixture through the DMX
    outputs)
-3. ⬜ The device's own presets and effects: a cue, a pad, a remote action or a hit can recall one of
-   the device's presets by name (read from the device), so its effects run on its own clock
+3. ✅ The device's own presets and effects: a pad, a remote action, a controller button or a DMX
+   trigger recalls one of the device's presets (read from the device, kept in the show by name), so
+   its effects run on its own clock (`wled.preset_add`, `wled.preset_recall`, `wled.preset_remove`,
+   `wled.preset_list`; Settings > Lighting, "Add to the show")
+4. ⬜ A cue and the song's lighting lane recall a WLED preset too
 
 ## M12 Help and how-tos ✅
 

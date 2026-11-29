@@ -50,3 +50,10 @@ Helligkeit, die im Gerät eingestellt ist, gilt weiter.
 
 Ein Streifen, der in WLED auf E1.31 (sACN) oder Art-Net eingestellt ist, funktioniert schon jetzt
 als Gerät über einen Ausgang oben.
+
+Die Presets, die auf einem Gerät gespeichert sind, stehen bei ihm. Eines unter **Seine Presets** wählen
+und **Zur Show hinzufügen**: Es steht dann als „Gerät: Preset“ unter **WLED-Presets in dieser Show**,
+wo **Abrufen** es ausprobiert. Ein Pad, eine Fernaktion, eine Controller-Taste oder ein DMX-Auslöser
+ruft es mit **WLED-Preset abrufen** und dem Preset unter **Wirkt auf** ab, so läuft auf dem Gerät
+sein eigener Effekt in seinem eigenen Takt. Solange ein Gerät der Show an dieselben LEDs sendet,
+gewinnt dessen Farbe.

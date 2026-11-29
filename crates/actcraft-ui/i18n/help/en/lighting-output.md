@@ -49,3 +49,9 @@ brightness setting still applies.
 
 A strip set up in WLED to receive E1.31 (sACN) or Art-Net already works as a fixture through an
 output above.
+
+The presets saved on a device are listed with it. Pick one under **Its presets** and **Add to
+the show**: it is kept as "device: preset" under **WLED presets in this show**, where **Recall** tries
+it. A pad, a remote action, a controller button or a DMX trigger recalls it with **Recall a WLED
+preset** and the preset under **Acts on**, so the device runs its own effect on its own clock. While
+a fixture sends to the same LEDs, the fixture's colour wins.
