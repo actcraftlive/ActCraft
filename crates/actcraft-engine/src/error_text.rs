@@ -45,7 +45,7 @@ pub const TEMPLATES: &[&str] = &[
     "a song holds at most {max} further sheets",
     "`mode` must be loop, once or bounce, not `{value}`",
     "`{key}` must be a list of names",
-    "no sequence or effect called `{name}`",
+    "no sequence, effect or WLED preset called `{name}`",
     "the library has no fixture type called `{name}`",
     "a show holds at most {max} musicians",
     "no musician called `{name}`; add them first (musician.add)",

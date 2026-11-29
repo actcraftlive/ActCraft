@@ -1235,6 +1235,7 @@
 	Pads, remote actions, controller buttons and DMX triggers can then recall it	Pads, Fernaktionen, Controller-Tasten und DMX-Auslöser können es dann abrufen
 	Recall	Abrufen
 	Recall a WLED preset	WLED-Preset abrufen
+	Recall {name}	{name} abrufen
 	Remove a WLED preset	WLED-Preset entfernen
 	WLED presets in this show	WLED-Presets in dieser Show
 	a WLED preset needs a name	ein WLED-Preset braucht einen Namen
@@ -1452,7 +1453,7 @@
 	a sequence holds at most 256 steps	ein Ablauf hat höchstens 256 Schritte
 	a sequence needs a name	ein Ablauf braucht einen Namen
 	a show holds at most 256 sequences	eine Show hat höchstens 256 Abläufe
-	no sequence or effect called `{name}`	kein Ablauf oder Effekt namens `{name}`
+	no sequence, effect or WLED preset called `{name}`	kein Ablauf, Effekt oder WLED-Preset namens `{name}`
 	no such sequence	kein solcher Ablauf
 	no such step	kein solcher Schritt
 	ActCraft Help	ActCraft-Hilfe
