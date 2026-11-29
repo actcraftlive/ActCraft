@@ -41,5 +41,11 @@ devices**. Each one is listed with its name, address, number of LEDs and segment
 does not answer the search (another subnet, a network that blocks mDNS) can be added by its
 address under **Also at the address**. Nothing is sent to the device from here.
 
+In the Fixtures window, **WLED LEDs** lets a whole device or one of its segments show what a
+fixture sends: its colour and brightness, blackout and master included. ActCraft sends over
+WLED's realtime protocol (UDP port 21324) and changes none of the device's settings; two
+seconds after ActCraft stops sending, the device goes back to its own effect. The device's own
+brightness setting still applies.
+
 A strip set up in WLED to receive E1.31 (sACN) or Art-Net already works as a fixture through an
 output above.

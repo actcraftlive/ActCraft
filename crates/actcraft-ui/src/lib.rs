@@ -202,14 +202,23 @@ pub struct ArtNetNode {
 }
 
 /// A WLED device that answered a search: where it is, what it is called, its firmware version,
-/// how many LEDs it drives and its segments in words ("Front, LEDs 1-60").
+/// how many LEDs it drives and its segments.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct WledDevice {
     pub address: String,
     pub name: String,
     pub version: String,
     pub leds: u32,
-    pub segments: Vec<String>,
+    pub segments: Vec<WledPart>,
+}
+
+/// A segment of a WLED device: in words ("Front (LEDs 1-60)"), its first LED (from 0) and how
+/// many.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct WledPart {
+    pub words: String,
+    pub start: u32,
+    pub count: u32,
 }
 
 /// Facts about the platform for the status line.

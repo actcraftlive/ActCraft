@@ -245,7 +245,12 @@ impl ActCraftApp {
                     ui.label(format!("{} \u{b7} {} \u{b7} {leds} \u{b7} WLED {}", d.name, d.address, d.version));
                     if d.segments.len() > 1 {
                         ui.label(
-                            RichText::new(format!("{} {}", tr("Segments:"), d.segments.join(", "))).color(t.text_dim),
+                            RichText::new(format!(
+                                "{} {}",
+                                tr("Segments:"),
+                                d.segments.iter().map(|s| s.words.as_str()).collect::<Vec<_>>().join(", ")
+                            ))
+                            .color(t.text_dim),
                         );
                     }
                 }

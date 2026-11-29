@@ -1186,9 +1186,24 @@ pub struct Fixture {
     /// none.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub hue: String,
+    /// The LEDs of a WLED device that show what it shows; `None` for none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub wled: Option<WledLink>,
     /// Named parts of its channels that do several things, from its fixture type.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub ranges: Vec<ChannelRange>,
+    #[serde(flatten)]
+    pub extra: Map<String, Value>,
+}
+
+/// LEDs of a WLED device on the network, all one colour: the device's address and the LEDs from
+/// `start` (from 0), `count` of them (the whole strip or one of its segments).
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct WledLink {
+    pub address: String,
+    pub start: u32,
+    pub count: u32,
     #[serde(flatten)]
     pub extra: Map<String, Value>,
 }
@@ -1204,6 +1219,7 @@ impl Default for Fixture {
             address: 1,
             place: None,
             hue: String::new(),
+            wled: None,
             ranges: Vec::new(),
             extra: Map::new(),
         }

@@ -20,7 +20,7 @@ Legend: ✅ done · 🔶 partly done · ⬜ not started
 | M10 | Band sheets: sheets per musician, a browser view for musicians, MIDI to notes, setlist PDF | ✅ sheets per musician, setlist PDF, MIDI to notes, sheets in the browser |
 | M11 | Light sequences: animations for moving heads, steps on the click, started by cues | 🔶 sequences done; more from the owner's list to come |
 | M12 | Help: a manual with how-tos and screenshots in the program, in every language, opened from the settings it explains | ✅ done |
-| M13 | WLED: LED strips on the network found, following fixtures, their own presets from cues and pads | 🔶 devices found and listed; following fixtures and their presets to do |
+| M13 | WLED: LED strips on the network found, following fixtures, their own presets from cues and pads | 🔶 devices found and listed, strips follow fixtures; their own presets to do |
 
 ## Next up
 
@@ -64,7 +64,7 @@ Found when looking the program over on 2026-11-29 (`gamepad.add` already promise
 Asked for by the owner on 2026-11-29 ("maybe WLED control too"; details under M13):
 
 16. ✅ M13: WLED devices found on the network and listed
-17. ⬜ M13: a WLED strip follows a fixture's colour and brightness
+17. ✅ M13: a WLED strip follows a fixture's colour and brightness
 18. ⬜ M13: WLED's own presets from cues, pads and remote actions
 
 ## Quality and open questions
@@ -425,7 +425,7 @@ request per step, in this order:
    as for the Hue bridge, which shares the code) or takes an address, and lists each with its
    name, number of LEDs and segments (its JSON API, `/json/info`). Nothing is sent to a device in
    this step
-2. ⬜ A strip follows a fixture: like a Hue light, a WLED device (or one of its segments) shows the
+2. ✅ A strip follows a fixture (Fixtures window, "WLED LEDs"; `fixture.wled {fixture, address, start, count}`): like a Hue light, a WLED device (or one of its segments) shows the
    colour and brightness a fixture sends, blackout and master included, over WLED's realtime UDP
    protocol (DRGB, port 21324) so it keeps up with fades and effects; when ActCraft stops sending,
    the device goes back to what it did by itself after a few seconds. No settings on the device

@@ -1221,6 +1221,12 @@
 	{address} is not an address like 192.168.1.50	{address} ist keine Adresse wie 192.168.1.50
 	Segment {n}	Segment {n}
 	LEDs {from}-{to}	LEDs {from}–{to}
+	all {n} LEDs	alle {n} LEDs
+	WLED LEDs	WLED-LEDs
+	Let WLED LEDs follow a fixture	WLED-LEDs einem Gerät folgen lassen
+	WLED: {error}	WLED: {error}
+	`address` must be a WLED device's address, like 192.168.1.50	`address` muss die Adresse eines WLED-Geräts sein, etwa 192.168.1.50
+	WLED takes LEDs up to number 65536	WLED nimmt LEDs bis Nummer 65536
 	Hue light	Hue-Lampe
 	Let a Hue light follow a fixture	Eine Hue-Lampe einem Gerät folgen lassen
 	`light` must be a Hue light's id, like 3	`light` muss die ID einer Hue-Lampe sein, etwa 3

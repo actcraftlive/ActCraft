@@ -677,7 +677,10 @@ fn wled_devices_are_found_and_listed_in_settings() {
         name: "Stage left".to_owned(),
         version: "0.14.4".to_owned(),
         leds: 120,
-        segments: vec!["Front (LEDs 1-60)".to_owned(), "Segment 1 (LEDs 61-120)".to_owned()],
+        segments: vec![
+            crate::WledPart { words: "Front (LEDs 1-60)".to_owned(), start: 0, count: 60 },
+            crate::WledPart { words: "Segment 1 (LEDs 61-120)".to_owned(), start: 60, count: 60 },
+        ],
     }]));
     frames(&mut h, 2);
     assert!(h.query_by_label("Stage left \u{b7} 10.0.0.7 \u{b7} 120 LEDs \u{b7} WLED 0.14.4").is_some());
@@ -701,6 +704,45 @@ fn a_fixture_gets_a_hue_light_to_follow_it() {
     h.get_by_label("1: Lamp").click_accesskit();
     frames(&mut h, 3);
     assert_eq!(with(&engine, |e| e.show.fixtures[0].hue.clone()), "1");
+}
+
+#[test]
+fn a_fixture_gets_wled_leds_to_follow_it() {
+    let (mut h, engine) = window(|e| {
+        let _ = e.run("fixture.add", &json!({"kind": "rgb", "universe": 1, "name": "Front"}));
+    });
+    h.state_mut().show_fixtures();
+    frames(&mut h, 3);
+    assert!(h.query_by_role_and_label(Role::ComboBox, "WLED LEDs (Front)").is_none(), "no device found yet");
+    h.state_mut().platform.wled_devices = Some(Ok(vec![crate::WledDevice {
+        address: "10.0.0.7".to_owned(),
+        name: "Stage left".to_owned(),
+        version: "0.14.4".to_owned(),
+        leds: 120,
+        segments: vec![
+            crate::WledPart { words: "Front (LEDs 1-60)".to_owned(), start: 0, count: 60 },
+            crate::WledPart { words: "Segment 1 (LEDs 61-120)".to_owned(), start: 60, count: 60 },
+        ],
+    }]));
+    frames(&mut h, 2);
+    h.get_by_role_and_label(Role::ComboBox, "WLED LEDs (Front)").click_accesskit();
+    frames(&mut h, 2);
+    assert!(h.query_by_label("Stage left: all 120 LEDs").is_some());
+    h.get_by_label("Stage left: Segment 1 (LEDs 61-120)").click_accesskit();
+    frames(&mut h, 3);
+    let got = with(&engine, |e| e.show.fixtures[0].wled.as_ref().map(|l| (l.address.clone(), l.start, l.count)));
+    assert_eq!(got, Some(("10.0.0.7".to_owned(), 60, 60)));
+    // After a restart, before any search, the link still shows by its address.
+    h.state_mut().platform.wled_devices = None;
+    frames(&mut h, 2);
+    assert!(h.query_by_role_and_label(Role::ComboBox, "WLED LEDs (Front)").is_some(), "still shown");
+    if h.query_by_label("None").is_none() {
+        h.get_by_role_and_label(Role::ComboBox, "WLED LEDs (Front)").click_accesskit();
+        frames(&mut h, 2);
+    }
+    h.get_by_label("None").click_accesskit();
+    frames(&mut h, 3);
+    assert!(with(&engine, |e| e.show.fixtures[0].wled.is_none()));
 }
 
 #[test]

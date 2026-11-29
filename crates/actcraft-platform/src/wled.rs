@@ -1,9 +1,14 @@
 //! WLED devices (LED strips and matrices running the open WLED firmware) on the local network:
 //! finding them (mDNS `_wled._tcp`) and reading what each is (its JSON API, `/json/info` and
-//! `/json/state`). WLED asks for no account and no pairing. Nothing here changes a device.
+//! `/json/state`), and sending its LEDs colours over WLED's realtime UDP protocol, which a device
+//! shows while packets come and leaves two seconds after the last one. WLED asks for no account
+//! and no pairing. Nothing here changes a device's settings.
 
-use std::net::{IpAddr, Ipv4Addr, SocketAddr};
-use std::time::Duration;
+use std::collections::HashMap;
+use std::net::{IpAddr, Ipv4Addr, SocketAddr, UdpSocket};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 
 use serde_json::Value;
 
@@ -116,6 +121,120 @@ pub fn find(wait: Duration, extra: &[Ipv4Addr]) -> Result<Vec<WledDevice>, Strin
     }
 }
 
+/// WLED's realtime UDP port.
+pub const REALTIME_PORT: u16 = 21324;
+/// The realtime protocol that sets LEDs from a start index (DNRGB).
+const DNRGB: u8 = 4;
+/// Seconds a device waits after the last packet before it goes back to what it does by itself.
+const HOLD_SECONDS: u8 = 2;
+/// The most LEDs one DNRGB packet carries.
+const PER_PACKET: u32 = 489;
+/// How often the sender looks for changes.
+const PACE: Duration = Duration::from_millis(25);
+/// How often an unchanged colour is sent again, so the device stays with ActCraft.
+const KEEP: Duration = Duration::from_millis(1000);
+
+/// LEDs on a device that show one colour: its address, the first LED (from 0) and how many.
+pub type WledLeds = (Ipv4Addr, u32, u32);
+
+/// The realtime packets that set `count` LEDs from `start` to `rgb` (DNRGB: protocol, seconds
+/// to hold, start index high and low byte, then red, green and blue per LED).
+pub fn dnrgb_packets(start: u32, count: u32, rgb: [u8; 3]) -> Vec<Vec<u8>> {
+    let end = start.saturating_add(count).min(65_536);
+    (start..end)
+        .step_by(PER_PACKET as usize)
+        .map(|from| {
+            let n = (end - from).min(PER_PACKET);
+            let [hi, lo] = u16::try_from(from).unwrap_or(u16::MAX).to_be_bytes();
+            let mut p = Vec::with_capacity(4 + 3 * n as usize);
+            p.extend_from_slice(&[DNRGB, HOLD_SECONDS, hi, lo]);
+            for _ in 0..n {
+                p.extend_from_slice(&rgb);
+            }
+            p
+        })
+        .collect()
+}
+
+/// A colour (red, green, blue 0-1, brightness included) as LED levels.
+pub fn levels_of(rgb: [f64; 3]) -> [u8; 3] {
+    rgb.map(|c| if c.is_finite() { (c.clamp(0.0, 1.0) * 255.0).round() as u8 } else { 0 })
+}
+
+/// Colours for WLED LEDs, sent by a thread of its own over WLED's realtime UDP protocol: a
+/// change at once (within 25 ms), an unchanged colour again each second so the device stays with
+/// ActCraft. LEDs no longer wanted get nothing more and go back to what the device does by itself
+/// two seconds later.
+pub struct WledOut {
+    wanted: Arc<Mutex<HashMap<WledLeds, [u8; 3]>>>,
+    errors: Arc<Mutex<Vec<String>>>,
+    stop: Arc<AtomicBool>,
+    thread: Option<std::thread::JoinHandle<()>>,
+}
+
+impl WledOut {
+    /// Starts sending to `port` on each device (WLED's is [`REALTIME_PORT`]).
+    pub fn start(port: u16) -> Result<Self, String> {
+        let socket = UdpSocket::bind((Ipv4Addr::UNSPECIFIED, 0)).map_err(|e| e.to_string())?;
+        let wanted: Arc<Mutex<HashMap<WledLeds, [u8; 3]>>> = Arc::default();
+        let errors: Arc<Mutex<Vec<String>>> = Arc::default();
+        let stop = Arc::new(AtomicBool::new(false));
+        let (w, errs, quit) = (Arc::clone(&wanted), Arc::clone(&errors), Arc::clone(&stop));
+        let thread = std::thread::Builder::new()
+            .name("actcraft-wled-out".into())
+            .spawn(move || {
+                let mut sent: HashMap<WledLeds, ([u8; 3], Instant)> = HashMap::new();
+                while !quit.load(Ordering::Relaxed) {
+                    std::thread::sleep(PACE);
+                    let now = w.lock().map(|m| m.clone()).unwrap_or_default();
+                    sent.retain(|leds, _| now.contains_key(leds));
+                    for (leds, rgb) in now {
+                        let due = sent.get(&leds).is_none_or(|(was, at)| *was != rgb || at.elapsed() >= KEEP);
+                        if !due {
+                            continue;
+                        }
+                        let (ip, start, count) = leds;
+                        for packet in dnrgb_packets(start, count, rgb) {
+                            if let Err(e) = socket.send_to(&packet, SocketAddr::new(IpAddr::V4(ip), port)) {
+                                let e = format!("{ip}: {e}");
+                                if let Ok(mut list) = errs.lock()
+                                    && !list.contains(&e)
+                                    && list.len() < 16
+                                {
+                                    list.push(e);
+                                }
+                            }
+                        }
+                        sent.insert(leds, (rgb, Instant::now()));
+                    }
+                }
+            })
+            .map_err(|e| e.to_string())?;
+        Ok(Self { wanted, errors, stop, thread: Some(thread) })
+    }
+
+    /// What each group of LEDs should show now.
+    pub fn set(&self, colours: HashMap<WledLeds, [u8; 3]>) {
+        if let Ok(mut w) = self.wanted.lock() {
+            *w = colours;
+        }
+    }
+
+    /// Problems since the last call, as text.
+    pub fn take_errors(&self) -> Vec<String> {
+        self.errors.lock().map(|mut e| std::mem::take(&mut *e)).unwrap_or_default()
+    }
+}
+
+impl Drop for WledOut {
+    fn drop(&mut self) {
+        self.stop.store(true, Ordering::Relaxed);
+        if let Some(t) = self.thread.take() {
+            let _ = t.join();
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -156,6 +275,44 @@ mod tests {
         let Some((addr, device)) = fake_device(vec!["<html>router</html>"]) else { return };
         assert!(read(addr, Ipv4Addr::LOCALHOST).is_err());
         let _ = device.join();
+    }
+
+    #[test]
+    fn realtime_packets_set_leds_from_a_start_index() {
+        let one = dnrgb_packets(60, 2, [255, 128, 0]);
+        assert_eq!(one, vec![vec![4, 2, 0, 60, 255, 128, 0, 255, 128, 0]]);
+        // More LEDs than one packet carries go in several, each starting where the last ended.
+        let many = dnrgb_packets(300, 1000, [1, 2, 3]);
+        assert_eq!(many.len(), 3);
+        assert_eq!(many.iter().map(|p| (p.len() - 4) / 3).sum::<usize>(), 1000);
+        assert_eq!(&many[1][..4], &[4, 2, 0x03, 0x15], "300 + 489 = 789");
+        assert!(dnrgb_packets(65_535, 10, [0; 3]).iter().all(|p| p.len() == 7), "stops at the last LED index");
+        assert!(dnrgb_packets(5, 0, [0; 3]).is_empty());
+        assert_eq!(levels_of([1.0, 0.5, f64::NAN]), [255, 128, 0]);
+        assert_eq!(levels_of([2.0, -1.0, 0.0]), [255, 0, 0]);
+    }
+
+    #[test]
+    fn the_sender_sends_changes_and_lets_go_of_leds_no_longer_wanted() {
+        let Ok(device) = UdpSocket::bind((Ipv4Addr::LOCALHOST, 0)) else { return };
+        let _ = device.set_read_timeout(Some(Duration::from_millis(500)));
+        let Ok(port) = device.local_addr().map(|a| a.port()) else { return };
+        let Ok(out) = WledOut::start(port) else { return };
+        let mut buf = [0u8; 2048];
+        out.set(HashMap::from([((Ipv4Addr::LOCALHOST, 10, 3), [9, 8, 7])]));
+        let got = device.recv(&mut buf).ok().and_then(|n| buf.get(..n).map(<[u8]>::to_vec));
+        assert_eq!(got, Some(vec![4, 2, 0, 10, 9, 8, 7, 9, 8, 7, 9, 8, 7]));
+        out.set(HashMap::from([((Ipv4Addr::LOCALHOST, 10, 3), [0, 0, 0])]));
+        let got = device.recv(&mut buf).ok().and_then(|n| buf.get(..n).map(<[u8]>::to_vec));
+        assert_eq!(got.as_deref().map(|p| &p[4..7]), Some(&[0u8, 0, 0][..]), "the change, at once");
+        out.set(HashMap::new());
+        std::thread::sleep(Duration::from_millis(100));
+        // Whatever was on its way; then nothing more, not even the keep-alive.
+        let _ = device.set_read_timeout(Some(Duration::from_millis(50)));
+        while device.recv(&mut buf).is_ok() {}
+        let _ = device.set_read_timeout(Some(Duration::from_millis(1300)));
+        assert!(device.recv(&mut buf).is_err(), "let go");
+        assert!(out.take_errors().is_empty());
     }
 
     #[test]
