@@ -23,6 +23,8 @@ getrandom = "0.3"
 serial2 = "0.2.39"
 craft-pdf = { workspace = true }
 image = { version = "0.25", default-features = false, features = ["png"] }
+socket2 = "0.6"
+if-addrs = "0.15"
 
 [lints]
 workspace = true

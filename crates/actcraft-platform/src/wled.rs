@@ -109,6 +109,7 @@ pub fn find(wait: Duration, extra: &[Ipv4Addr]) -> Result<Vec<WledDevice>, Strin
             Err(e) => last_error = Some(format!("{ip}: {e}")),
         }
     }
+    found.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()).then(a.address.cmp(&b.address)));
     match (found.is_empty(), last_error) {
         (true, Some(e)) if !extra.is_empty() => Err(e),
         _ => Ok(found),

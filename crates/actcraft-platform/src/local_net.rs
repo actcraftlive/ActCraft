@@ -45,23 +45,104 @@ pub fn names_service(packet: &[u8], label: &str) -> bool {
 /// the order they answered.
 pub fn discover(service: &[&str], wait: Duration) -> Result<Vec<Ipv4Addr>, String> {
     let label = service.first().copied().unwrap_or_default();
-    let socket = UdpSocket::bind((Ipv4Addr::UNSPECIFIED, 0)).map_err(|e| e.to_string())?;
-    socket.set_read_timeout(Some(Duration::from_millis(200))).map_err(|e| e.to_string())?;
-    socket.send_to(&mdns_query(service), MDNS).map_err(|e| e.to_string())?;
+    let query = mdns_query(service);
+    // The question goes out on every network this computer is on: the system would send it only
+    // on its first choice for multicast, which is often a VPN's adapter rather than the stage
+    // network. Answers come back to the socket that asked.
+    let mut sockets = Vec::new();
+    let mut last_error = None;
+    for local in ipv4_addresses() {
+        match socket_on(local).and_then(|s| s.send_to(&query, MDNS).map(|_| s).map_err(|e| e.to_string())) {
+            Ok(s) => sockets.push(s),
+            Err(e) => last_error = Some(e),
+        }
+    }
+    if sockets.is_empty() {
+        // No adapter list (or none could send): the system's own choice.
+        let s = socket_on(Ipv4Addr::UNSPECIFIED).map_err(|e| last_error.unwrap_or(e))?;
+        s.send_to(&query, MDNS).map_err(|e| e.to_string())?;
+        sockets.push(s);
+    }
     let mut found = Vec::new();
     let mut buf = [0u8; 2048];
     let end = Instant::now() + wait;
     while Instant::now() < end {
-        let Ok((n, from)) = socket.recv_from(&mut buf) else { continue };
-        if let (IpAddr::V4(ip), Some(packet)) = (from.ip(), buf.get(..n))
-            && names_service(packet, label)
-            && !found.contains(&ip)
-            && found.len() < 256
-        {
-            found.push(ip);
+        for socket in &sockets {
+            let Ok((n, from)) = socket.recv_from(&mut buf) else { continue };
+            if let (IpAddr::V4(ip), Some(packet)) = (from.ip(), buf.get(..n))
+                && names_service(packet, label)
+                && !found.contains(&ip)
+                && found.len() < 256
+            {
+                found.push(ip);
+            }
         }
     }
     Ok(found)
+}
+
+/// This computer's IPv4 addresses on its network adapters, without loopback and link-local
+/// ones (at most 32).
+pub fn ipv4_addresses() -> Vec<Ipv4Addr> {
+    let mut out: Vec<Ipv4Addr> = if_addrs::get_if_addrs()
+        .unwrap_or_default()
+        .into_iter()
+        .filter_map(|i| match i.ip() {
+            IpAddr::V4(ip) if !ip.is_loopback() && !ip.is_link_local() && !ip.is_unspecified() => Some(ip),
+            _ => None,
+        })
+        .collect();
+    out.sort();
+    out.dedup();
+    out.truncate(32);
+    out
+}
+
+/// A UDP socket on `local` that sends multicast out of that address's adapter, waiting at most
+/// 50 ms for each read.
+fn socket_on(local: Ipv4Addr) -> Result<UdpSocket, String> {
+    let s = socket2::Socket::new(socket2::Domain::IPV4, socket2::Type::DGRAM, Some(socket2::Protocol::UDP))
+        .map_err(|e| e.to_string())?;
+    s.bind(&SocketAddr::new(IpAddr::V4(local), 0).into()).map_err(|e| e.to_string())?;
+    if !local.is_unspecified() {
+        s.set_multicast_if_v4(&local).map_err(|e| e.to_string())?;
+    }
+    let s: UdpSocket = s.into();
+    s.set_read_timeout(Some(Duration::from_millis(50))).map_err(|e| e.to_string())?;
+    Ok(s)
+}
+
+/// Reads an HTTP answer: up to the end of its body when it says its length (`Content-Length`),
+/// else until the device closes the connection. Small devices (WLED on an ESP8266) keep the
+/// connection open after answering although they say `Connection: close`; waiting for the close
+/// would end in a timeout every time.
+fn read_answer(stream: &mut impl Read) -> Result<Vec<u8>, String> {
+    let mut answer = Vec::new();
+    let mut buf = [0u8; 4096];
+    loop {
+        if let Some(head_end) = answer.windows(4).position(|w| w == b"\r\n\r\n") {
+            let head = String::from_utf8_lossy(answer.get(..head_end).unwrap_or_default()).to_ascii_lowercase();
+            let length = head
+                .lines()
+                .find_map(|l| l.strip_prefix("content-length:"))
+                .and_then(|n| n.trim().parse::<usize>().ok());
+            if length.is_some_and(|n| answer.len() >= head_end + 4 + n) {
+                return Ok(answer);
+            }
+        }
+        let n = match stream.read(&mut buf) {
+            Ok(n) => n,
+            Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
+            Err(e) => return Err(e.to_string()),
+        };
+        if n == 0 {
+            return Ok(answer);
+        }
+        if answer.len() + n > MAX_BODY {
+            return Err("the device's answer is too long".to_owned());
+        }
+        answer.extend_from_slice(buf.get(..n).unwrap_or_default());
+    }
 }
 
 /// One plain HTTP/1.1 request with an optional JSON body; the body of a 200 answer.
@@ -77,8 +158,7 @@ pub fn request(to: SocketAddr, method: &str, path: &str, body: Option<&Value>) -
     );
     // In one piece, so the device reads the whole request before it answers.
     stream.write_all(format!("{head}{body}").as_bytes()).map_err(|e| e.to_string())?;
-    let mut answer = Vec::new();
-    stream.take(u64::try_from(MAX_BODY).unwrap_or(u64::MAX)).read_to_end(&mut answer).map_err(|e| e.to_string())?;
+    let answer = read_answer(&mut stream)?;
     let text = String::from_utf8_lossy(&answer);
     let (head, body) = text.split_once("\r\n\r\n").ok_or("the device's answer had no body")?;
     let status = head.split_whitespace().nth(1).unwrap_or_default();
@@ -130,6 +210,35 @@ pub(crate) mod tests {
             seen
         });
         Some((addr, thread))
+    }
+
+    /// WLED on an ESP8266 answers and keeps the connection open: the answer is read by its
+    /// length, not by waiting for the close (which ended in a timeout on every device).
+    #[test]
+    fn an_answer_is_read_by_its_length_while_the_device_keeps_the_connection() {
+        let Ok(listener) = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)) else { return };
+        let Ok(addr) = listener.local_addr() else { return };
+        let device = std::thread::spawn(move || {
+            let Ok((mut s, _)) = listener.accept() else { return };
+            let mut buf = [0u8; 1024];
+            let _ = s.read(&mut buf);
+            let _ = s.write_all(b"HTTP/1.1 200 OK\r\nCONTENT-LENGTH: 11\r\nConnection: close\r\n\r\n{\"ver\":\"1\"}");
+            // Open for longer than a request may take.
+            std::thread::sleep(Duration::from_secs(4));
+        });
+        let started = Instant::now();
+        assert_eq!(request(addr, "GET", "/json/info", None), Ok(r#"{"ver":"1"}"#.to_owned()));
+        assert!(started.elapsed() < Duration::from_secs(2), "{:?}", started.elapsed());
+        let _ = device.join();
+    }
+
+    #[test]
+    fn an_answer_without_a_length_is_read_to_the_close_and_bounded() {
+        let mut short: &[u8] = b"HTTP/1.1 200 OK\r\n\r\nhello";
+        assert_eq!(read_answer(&mut short).map(|a| a.len()), Ok(24));
+        let long = [b'x'; MAX_BODY + 10];
+        let mut long: &[u8] = &long;
+        assert!(read_answer(&mut long).is_err(), "too long");
     }
 
     #[test]
