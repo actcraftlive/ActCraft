@@ -1211,6 +1211,16 @@
 	Pair	Koppeln
 	Press the round button on the bridge first, then pair within 30 seconds	Zuerst den runden Knopf an der Bridge drücken, dann innerhalb von 30 Sekunden koppeln
 	Press the round button on the bridge, then pair again within 30 seconds.	Den runden Knopf an der Bridge drücken, dann innerhalb von 30 Sekunden erneut koppeln.
+	LED strips running WLED on this network are found here, with their LEDs and segments. A device mDNS does not reach can be added by its address.	LED-Streifen mit WLED in diesem Netzwerk werden hier gefunden, mit ihren LEDs und Segmenten. Ein Gerät, das mDNS nicht erreicht, lässt sich über seine Adresse hinzufügen.
+	Find WLED devices	WLED-Geräte suchen
+	Also at the address	Auch unter der Adresse
+	For a device that does not answer the search; empty for none	Für ein Gerät, das auf die Suche nicht antwortet; leer für keins
+	No WLED device answered on this network.	Kein WLED-Gerät hat in diesem Netzwerk geantwortet.
+	{n} LEDs	{n} LEDs
+	Segments:	Segmente:
+	{address} is not an address like 192.168.1.50	{address} ist keine Adresse wie 192.168.1.50
+	Segment {n}	Segment {n}
+	LEDs {from}-{to}	LEDs {from}–{to}
 	Hue light	Hue-Lampe
 	Let a Hue light follow a fixture	Eine Hue-Lampe einem Gerät folgen lassen
 	`light` must be a Hue light's id, like 3	`light` muss die ID einer Hue-Lampe sein, etwa 3

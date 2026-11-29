@@ -201,6 +201,17 @@ pub struct ArtNetNode {
     pub universes: Vec<u16>,
 }
 
+/// A WLED device that answered a search: where it is, what it is called, its firmware version,
+/// how many LEDs it drives and its segments in words ("Front, LEDs 1-60").
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct WledDevice {
+    pub address: String,
+    pub name: String,
+    pub version: String,
+    pub leds: u32,
+    pub segments: Vec<String>,
+}
+
 /// Facts about the platform for the status line.
 #[derive(Debug, Clone, Default)]
 pub struct PlatformInfo {
@@ -245,6 +256,9 @@ pub struct PlatformInfo {
     pub hue_paired: Option<String>,
     pub hue_lights: Option<Result<Vec<(String, String)>, String>>,
     pub hue_note: Option<String>,
+    /// WLED: devices from the last search (or why none could be read), and whether one runs.
+    pub wled_devices: Option<Result<Vec<WledDevice>, String>>,
+    pub wled_busy: bool,
     /// Band link: while this computer hosts, where it listens, the pairing code and how many
     /// follow; while it follows, the host and whether it is there; the last thing worth saying.
     pub band_hosting: Option<(String, String, usize)>,
@@ -309,6 +323,10 @@ pub struct ActCraftApp {
     gamepad_fader_draft: (String, String, u8),
     /// What Settings > Lighting asked of the Hue bridge.
     hue_request: Option<HueRequest>,
+    /// A WLED search asked for, with the address typed in (empty for none).
+    wled_find: Option<String>,
+    /// The address typed in Settings > Lighting for a WLED device mDNS doesn't reach.
+    wled_address: String,
     /// What Settings > Band asked for, and the host address and code being typed.
     band_request: Option<BandRequest>,
     band_draft: (String, String),
@@ -427,6 +445,8 @@ impl ActCraftApp {
             gamepad_draft: (String::new(), settings::AimDraft::default()),
             gamepad_fader_draft: (String::new(), String::new(), 0),
             hue_request: None,
+            wled_find: None,
+            wled_address: String::new(),
             band_request: None,
             band_draft: (String::new(), String::new()),
             picked_songs: std::collections::HashSet::new(),
@@ -617,6 +637,12 @@ impl ActCraftApp {
     /// What Settings asked of the Hue bridge, for the host to do.
     pub fn take_hue_request(&mut self) -> Option<HueRequest> {
         self.hue_request.take()
+    }
+
+    /// A WLED search Settings asked for, with an address typed in (empty for none); the host
+    /// runs it off the window's thread and puts what it found in `platform.wled_devices`.
+    pub fn take_wled_find(&mut self) -> Option<String> {
+        self.wled_find.take()
     }
 
     pub fn gamepad_learned(&mut self, button: &str) {

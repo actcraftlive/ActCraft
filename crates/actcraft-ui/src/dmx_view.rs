@@ -201,6 +201,60 @@ impl ActCraftApp {
         ui.add_space(12.0);
         ui.separator();
         self.hue_settings(ui);
+        ui.add_space(12.0);
+        ui.separator();
+        self.wled_settings(ui);
+    }
+
+    /// WLED: finding LED strips running WLED on the local network (or at an address typed in)
+    /// and listing what each is. Nothing is sent to a device from here.
+    pub(crate) fn wled_settings(&mut self, ui: &mut Ui) {
+        let t = self.tokens;
+        ui.label(RichText::new("WLED").strong());
+        ui.label(
+            RichText::new(tr(
+                "LED strips running WLED on this network are found here, with their LEDs and segments. A device mDNS does not reach can be added by its address.",
+            ))
+            .color(t.text_dim),
+        );
+        let busy = self.platform.wled_busy;
+        let mut find = false;
+        ui.horizontal_wrapped(|ui| {
+            let words = if busy { tr("Looking\u{2026}") } else { tr("Find WLED devices") };
+            find = ui.add_enabled(!busy, egui::Button::new(words)).clicked();
+            let label = ui.label(tr("Also at the address"));
+            let r = ui
+                .add(egui::TextEdit::singleline(&mut self.wled_address).hint_text("192.168.1.50").desired_width(120.0))
+                .labelled_by(label.id)
+                .on_hover_text(tr("For a device that does not answer the search; empty for none"));
+            // Enter in the field searches too.
+            if r.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)) && !busy {
+                find = true;
+            }
+        });
+        if find {
+            self.wled_find = Some(self.wled_address.trim().to_owned());
+        }
+        match &self.platform.wled_devices {
+            Some(Ok(found)) if found.is_empty() => {
+                ui.label(RichText::new(tr("No WLED device answered on this network.")).color(t.text_dim));
+            }
+            Some(Ok(found)) => {
+                for d in found {
+                    let leds = tr("{n} LEDs").replace("{n}", &d.leds.to_string());
+                    ui.label(format!("{} \u{b7} {} \u{b7} {leds} \u{b7} WLED {}", d.name, d.address, d.version));
+                    if d.segments.len() > 1 {
+                        ui.label(
+                            RichText::new(format!("{} {}", tr("Segments:"), d.segments.join(", "))).color(t.text_dim),
+                        );
+                    }
+                }
+            }
+            Some(Err(e)) => {
+                ui.label(RichText::new(e).color(t.danger));
+            }
+            None => {}
+        }
     }
 
     /// DMX in: whether ActCraft listens for Art-Net and sACN from other gear (a desk, another program),

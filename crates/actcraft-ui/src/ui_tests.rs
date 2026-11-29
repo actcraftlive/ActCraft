@@ -651,6 +651,43 @@ fn a_hue_bridge_is_found_and_paired_in_settings() {
 }
 
 #[test]
+fn wled_devices_are_found_and_listed_in_settings() {
+    let (mut h, _engine) = window(|_| {});
+    h.state_mut().open_settings_at("lighting");
+    frames(&mut h, 3);
+    h.get_by_role_and_label(Role::Button, "Find WLED devices").click_accesskit();
+    frames(&mut h, 2);
+    assert_eq!(h.state_mut().take_wled_find(), Some(String::new()), "a search, no address typed");
+    // An address mDNS doesn't reach, then the search.
+    h.get_by_role_and_label(Role::TextInput, "Also at the address").focus();
+    frames(&mut h, 1);
+    h.get_by_role_and_label(Role::TextInput, "Also at the address").type_text("10.0.0.7");
+    frames(&mut h, 2);
+    h.get_by_role_and_label(Role::Button, "Find WLED devices").click_accesskit();
+    frames(&mut h, 2);
+    assert_eq!(h.state_mut().take_wled_find(), Some("10.0.0.7".to_owned()));
+    // While the host looks, the button says so and can't be pressed again.
+    h.state_mut().platform.wled_busy = true;
+    frames(&mut h, 2);
+    assert!(h.query_by_role_and_label(Role::Button, "Find WLED devices").is_none());
+    // The host's answer: one strip with two segments.
+    h.state_mut().platform.wled_busy = false;
+    h.state_mut().platform.wled_devices = Some(Ok(vec![crate::WledDevice {
+        address: "10.0.0.7".to_owned(),
+        name: "Stage left".to_owned(),
+        version: "0.14.4".to_owned(),
+        leds: 120,
+        segments: vec!["Front (LEDs 1-60)".to_owned(), "Segment 1 (LEDs 61-120)".to_owned()],
+    }]));
+    frames(&mut h, 2);
+    assert!(h.query_by_label("Stage left \u{b7} 10.0.0.7 \u{b7} 120 LEDs \u{b7} WLED 0.14.4").is_some());
+    assert!(h.query_by_label("Segments: Front (LEDs 1-60), Segment 1 (LEDs 61-120)").is_some());
+    h.state_mut().platform.wled_devices = Some(Ok(Vec::new()));
+    frames(&mut h, 2);
+    assert!(h.query_by_label("No WLED device answered on this network.").is_some());
+}
+
+#[test]
 fn a_fixture_gets_a_hue_light_to_follow_it() {
     let (mut h, engine) = window(|e| {
         let _ = e.run("fixture.add", &json!({"kind": "rgb", "universe": 1, "name": "Front"}));

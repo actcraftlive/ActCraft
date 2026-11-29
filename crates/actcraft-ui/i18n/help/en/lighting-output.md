@@ -33,3 +33,13 @@ remote action, a trigger can act on one preset, hit, cue list, cue, sequence or 
 under **Acts on**.
 
 **Safety:** a moving head moves as soon as it gets levels. Make sure nobody stands in its way.
+
+## WLED LED strips {#wled}
+
+LED strips and matrices running WLED are found on the network: Settings > Lighting, **Find WLED
+devices**. Each one is listed with its name, address, number of LEDs and segments. A device that
+does not answer the search (another subnet, a network that blocks mDNS) can be added by its
+address under **Also at the address**. Nothing is sent to the device from here.
+
+A strip set up in WLED to receive E1.31 (sACN) or Art-Net already works as a fixture through an
+output above.
