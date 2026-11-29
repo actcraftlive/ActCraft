@@ -65,6 +65,8 @@ struct Host {
     hue_out: Option<actcraft_platform::hue::HueOut>,
     /// A WLED search running off the window's thread.
     wled_job: Option<std::sync::mpsc::Receiver<Result<Vec<actcraft_ui::WledDevice>, String>>>,
+    /// Sends fixture colours to WLED LEDs (`None` while no fixture has any).
+    wled_out: Option<actcraft_platform::wled::WledOut>,
     /// Band link: hosting, following, a connection being made, and when to try again.
     band_host: Option<actcraft_platform::band::BandHost>,
     /// Musicians' sheets in the browser, while on.
@@ -140,6 +142,7 @@ impl eframe::App for Host {
         self.follow_hue();
         self.follow_hue_out();
         self.follow_wled();
+        self.follow_wled_out();
         self.follow_band();
         for (address, value) in actcraft_platform::osc_in::drain(&self.osc_queue) {
             self.app.engine().osc_in(&address, value);
@@ -316,6 +319,43 @@ impl Host {
         out.set(states);
         for e in out.take_errors() {
             self.app.engine().say_error_with("Hue: {error}", vec![MessageArg::plain("error", e)]);
+        }
+    }
+
+    /// Hands the WLED sender what each fixture's LEDs should show: the colour it sends now,
+    /// blackout and master included. Sends only while some fixture has WLED LEDs.
+    fn follow_wled_out(&mut self) {
+        use actcraft_platform::wled;
+        let engine = self.app.engine();
+        let colours: std::collections::HashMap<wled::WledLeds, [u8; 3]> = engine
+            .show
+            .fixtures
+            .iter()
+            .filter_map(|f| {
+                let link = f.wled.as_ref()?;
+                let ip = link.address.parse().ok()?;
+                let rgb = wled::levels_of(actcraft_engine::fixtures::output_colour(&engine, f));
+                Some(((ip, link.start, link.count), rgb))
+            })
+            .collect();
+        drop(engine);
+        if colours.is_empty() {
+            self.wled_out = None;
+            return;
+        }
+        if self.wled_out.is_none() {
+            match wled::WledOut::start(wled::REALTIME_PORT) {
+                Ok(out) => self.wled_out = Some(out),
+                Err(e) => {
+                    self.app.engine().say_error_with("WLED: {error}", vec![MessageArg::plain("error", e)]);
+                    return;
+                }
+            }
+        }
+        let Some(out) = &self.wled_out else { return };
+        out.set(colours);
+        for e in out.take_errors() {
+            self.app.engine().say_error_with("WLED: {error}", vec![MessageArg::plain("error", e)]);
         }
     }
 
@@ -1086,6 +1126,7 @@ fn main() {
                 hue_job: None,
                 hue_out: None,
                 wled_job: None,
+                wled_out: None,
                 band_host: None,
                 sheets_web: None,
                 web_scores: std::collections::HashMap::new(),
@@ -1160,7 +1201,11 @@ fn wled_device(d: actcraft_platform::wled::WledDevice) -> actcraft_ui::WledDevic
             let leds = actcraft_ui::tr("LEDs {from}-{to}")
                 .replace("{from}", &(u64::from(s.start) + 1).to_string())
                 .replace("{to}", &s.stop.to_string());
-            format!("{name} ({leds})")
+            actcraft_ui::WledPart {
+                words: format!("{name} ({leds})"),
+                start: s.start,
+                count: s.stop.saturating_sub(s.start),
+            }
         })
         .collect();
     actcraft_ui::WledDevice { address: d.address.to_string(), name: d.name, version: d.version, leds: d.leds, segments }

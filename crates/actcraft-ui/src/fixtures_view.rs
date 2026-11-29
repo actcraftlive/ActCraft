@@ -537,6 +537,73 @@ impl ActCraftApp {
         );
     }
 
+    /// WLED LEDs that show what fixture `i` sends: none, a whole device or one of its segments,
+    /// from the devices the last search found (Settings > Lighting). Shown once a search found
+    /// some, or while the fixture has LEDs.
+    fn fixture_wled_ui(
+        &self,
+        ui: &mut Ui,
+        i: usize,
+        f: &actcraft_show::Fixture,
+        pick: &mut Option<(usize, serde_json::Value)>,
+    ) {
+        let devices = match &self.platform.wled_devices {
+            Some(Ok(d)) => d.as_slice(),
+            _ => &[],
+        };
+        if devices.is_empty() && f.wled.is_none() {
+            return;
+        }
+        // Each choice: its words and what it sets.
+        let mut choices: Vec<(String, String, u32, u32)> = Vec::new();
+        for d in devices {
+            let all = tr("all {n} LEDs").replace("{n}", &d.leds.to_string());
+            choices.push((format!("{}: {all}", d.name), d.address.clone(), 0, d.leds));
+            if d.segments.len() > 1 {
+                for s in &d.segments {
+                    choices.push((format!("{}: {}", d.name, s.words), d.address.clone(), s.start, s.count));
+                }
+            }
+        }
+        let none = tr("None");
+        let shown = match &f.wled {
+            None => none.to_owned(),
+            Some(l) => choices
+                .iter()
+                .find(|c| c.1 == l.address && c.2 == l.start && c.3 == l.count)
+                .map(|c| c.0.clone())
+                .unwrap_or_else(|| {
+                    let leds = tr("LEDs {from}-{to}")
+                        .replace("{from}", &(u64::from(l.start) + 1).to_string())
+                        .replace("{to}", &(u64::from(l.start) + u64::from(l.count)).to_string());
+                    format!("{}: {leds}", l.address)
+                }),
+        };
+        ui.horizontal(|ui| {
+            ui.label(tr("WLED LEDs"));
+            egui::ComboBox::from_id_salt(("fixture-wled", i))
+                .selected_text(shown)
+                .show_ui(ui, |ui| {
+                    if ui.selectable_label(f.wled.is_none(), none).clicked() {
+                        *pick = Some((i, json!({"address": ""})));
+                    }
+                    for (words, address, start, count) in &choices {
+                        let on = f
+                            .wled
+                            .as_ref()
+                            .is_some_and(|l| l.address == *address && l.start == *start && l.count == *count);
+                        if ui.selectable_label(on, words).clicked() && *count > 0 {
+                            *pick = Some((i, json!({"address": address, "start": start, "count": count})));
+                        }
+                    }
+                })
+                .response
+                .widget_info(|| {
+                    egui::WidgetInfo::labeled(egui::Role::ComboBox, true, format!("{} ({})", tr("WLED LEDs"), f.name))
+                });
+        });
+    }
+
     fn fixture_list_ui(&mut self, ui: &mut Ui, e: &mut Engine) {
         let t = self.tokens;
         let fixtures = e.show.fixtures.clone();
@@ -546,6 +613,7 @@ impl ActCraftApp {
         }
         let mut remove = None;
         let mut hue: Option<(usize, String)> = None;
+        let mut wled: Option<(usize, serde_json::Value)> = None;
         for (i, f) in fixtures.iter().enumerate() {
             let title = format!("{} \u{b7} {}.{:03} \u{b7} {} ch", f.name, f.universe, f.address, f.channels.len());
             egui::CollapsingHeader::new(title).id_salt(("fixture", i)).default_open(i == 0).show(ui, |ui| {
@@ -603,6 +671,7 @@ impl ActCraftApp {
                             });
                     });
                 }
+                self.fixture_wled_ui(ui, i, f, &mut wled);
                 if ui.button(tr("Remove")).clicked() {
                     remove = Some(i);
                 }
@@ -610,6 +679,11 @@ impl ActCraftApp {
         }
         if let Some((i, light)) = hue {
             self.run(e, "fixture.hue", json!({"fixture": i, "light": light}));
+        }
+        if let Some((i, prm)) = wled {
+            let mut prm = prm;
+            prm["fixture"] = json!(i);
+            self.run(e, "fixture.wled", prm);
         }
         if let Some(i) = remove {
             self.run(e, "fixture.remove", json!({"fixture": i}));

@@ -42,5 +42,11 @@ suchen**. Jedes erscheint mit Namen, Adresse, Anzahl der LEDs und Segmenten. Ein
 Suche nicht antwortet (ein anderes Teilnetz, ein Netzwerk, das mDNS sperrt), lässt sich unter **Auch
 unter der Adresse** über seine Adresse hinzufügen. Von hier wird nichts an das Gerät gesendet.
 
+Im Fenster Geräte lässt **WLED-LEDs** ein ganzes WLED-Gerät oder eines seiner Segmente zeigen, was
+ein Gerät sendet: Farbe und Helligkeit, Blackout und Master eingeschlossen. ActCraft sendet über
+das Echtzeit-Protokoll von WLED (UDP-Port 21324) und ändert keine Einstellung des Geräts; zwei
+Sekunden nachdem ActCraft aufhört zu senden, kehrt es zu seinem eigenen Effekt zurück. Die
+Helligkeit, die im Gerät eingestellt ist, gilt weiter.
+
 Ein Streifen, der in WLED auf E1.31 (sACN) oder Art-Net eingestellt ist, funktioniert schon jetzt
 als Gerät über einen Ausgang oben.

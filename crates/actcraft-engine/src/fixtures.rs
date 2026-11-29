@@ -463,6 +463,41 @@ pub fn fixture_hue(e: &mut Engine, prm: &Value) -> CommandResult {
     Ok(Value::Null)
 }
 
+/// The most LEDs one fixture drives on a WLED device (a large matrix; each change is then 17
+/// packets).
+pub const MAX_WLED_LEDS: u32 = 8192;
+
+/// `fixture.wled {fixture, address, start?, count}`: the LEDs of the WLED device at `address`
+/// from `start` (from 0), `count` of them, show the colour and brightness the fixture sends. An
+/// empty address lets go.
+pub fn fixture_wled(e: &mut Engine, prm: &Value) -> CommandResult {
+    let i = p::index(prm, "fixture", e.show.fixtures.len())?;
+    let address = p::str_max(prm, "address", 64)?.trim();
+    let link = if address.is_empty() {
+        None
+    } else {
+        if address.parse::<std::net::Ipv4Addr>().is_err() {
+            return Err(invalid("`address` must be a WLED device's address, like 192.168.1.50"));
+        }
+        let start = p::opt_i64_in(prm, "start", 0, 65_535)?.unwrap_or(0);
+        let count = p::i64_in(prm, "count", 1, i64::from(MAX_WLED_LEDS))?;
+        if start + count > 65_536 {
+            return Err(invalid("WLED takes LEDs up to number 65536"));
+        }
+        Some(actcraft_show::WledLink {
+            address: address.to_owned(),
+            start: u32::try_from(start).unwrap_or(0),
+            count: u32::try_from(count).unwrap_or(1),
+            ..Default::default()
+        })
+    };
+    if let Some(f) = e.show.fixtures.get_mut(i) {
+        f.wled = link;
+    }
+    e.mark_changed();
+    Ok(Value::Null)
+}
+
 /// `fixture.place {fixture, x, y}`: where it is on the stage, each 0-1 (x left to right, y back to
 /// front, seen from the audience).
 pub fn fixture_place(e: &mut Engine, prm: &Value) -> CommandResult {
@@ -657,6 +692,27 @@ mod tests {
         assert_eq!(back[0].hue, "3");
         assert!(e.run("fixture.hue", &json!({"fixture": 0, "light": ""})).is_ok());
         assert!(e.show.fixtures[0].hue.is_empty());
+    }
+
+    #[test]
+    fn wled_leds_follow_a_fixture() {
+        let mut e = engine();
+        let _ = e.run("fixture.add", &json!({"kind": "rgb_dimmer", "universe": 1}));
+        let wled = |e: &mut Engine, prm: Value| e.run("fixture.wled", &prm);
+        assert!(wled(&mut e, json!({"fixture": 0, "address": "192.168.1.40", "start": 60, "count": 60})).is_ok());
+        let link = e.show.fixtures[0].wled.clone();
+        assert_eq!(link.as_ref().map(|l| (l.address.as_str(), l.start, l.count)), Some(("192.168.1.40", 60, 60)));
+        assert!(wled(&mut e, json!({"fixture": 0, "address": "stage.local", "count": 10})).is_err(), "an address");
+        assert!(wled(&mut e, json!({"fixture": 0, "address": "192.168.1.40", "count": 0})).is_err());
+        assert!(wled(&mut e, json!({"fixture": 0, "address": "192.168.1.40", "count": 9000})).is_err());
+        assert!(
+            wled(&mut e, json!({"fixture": 0, "address": "192.168.1.40", "start": 65_000, "count": 1000})).is_err()
+        );
+        assert_eq!(e.show.fixtures[0].wled, link, "a refused change keeps the link");
+        let back = actcraft_show::Show::from_bytes(&e.show.to_bytes()).map(|s| s.fixtures).unwrap_or_default();
+        assert_eq!(back[0].wled, link);
+        assert!(wled(&mut e, json!({"fixture": 0, "address": ""})).is_ok());
+        assert!(e.show.fixtures[0].wled.is_none());
     }
 
     #[test]

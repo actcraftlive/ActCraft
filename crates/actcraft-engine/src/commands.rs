@@ -661,6 +661,14 @@ pub fn all() -> Vec<Command<Engine>> {
             crate::fixtures::fixture_hue,
         ),
         cmd(
+            "fixture.wled",
+            "Let WLED LEDs follow a fixture",
+            "",
+            None,
+            "{fixture: index, address: WLED device address (empty: none), start?: first LED from 0, count: how many LEDs (1-8192)}",
+            crate::fixtures::fixture_wled,
+        ),
+        cmd(
             "fixture.channel",
             "Set one channel of a fixture",
             "",
